@@ -537,7 +537,7 @@ service cloud.firestore {
         && data.amountUsd is number
         && isValidPlanPricing(data.planId, data.amountInr, data.amountUsd)
         && data.currency in ['INR', 'USD']
-        && data.method in ['Paytm UPI', 'Razorpay', 'Gumroad/LemonSqueezy', 'License Key']
+        && data.method in ['Paytm UPI', 'PayPal', 'Razorpay', 'Gumroad/LemonSqueezy', 'License Key']
         && isValidString(data.utr, 4, 100)
         && (data.method != 'Paytm UPI' || data.utr.matches('^[0-9]{12}$'))
         && data.status in ['pending', 'approved', 'rejected']

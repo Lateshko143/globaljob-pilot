@@ -13,11 +13,13 @@ import { Modal } from './Modal';
 import { UpiQrCode } from './UpiQrCode';
 import {
   BILLING_PLANS,
+  buildPayPalCheckoutUrl,
   buildUpiDeepLink,
   DEMO_LICENSE_KEYS,
   getPlanDisplayName,
   getTrialDaysRemaining,
   LAUNCH_OFFER_BADGE,
+  PAYPAL_CONFIG,
   PAYTM_BUSINESS_UPI,
   type BillingPlanConfig,
 } from '../config/billing';
@@ -43,6 +45,9 @@ const BILLING_CURRENCIES: SupportedCurrency[] = [
   'AUD',
   'SGD',
 ];
+
+// Currencies directly supported by PayPal _xclick checkout (AED falls back to USD cleanly)
+const PAYPAL_SUPPORTED_CURRENCIES = new Set(['USD', 'GBP', 'EUR', 'CAD', 'AUD', 'SGD']);
 
 interface BillingModalProps {
   open: boolean;
@@ -70,12 +75,12 @@ export function BillingModal({
   });
   const [showUpiOverride, setShowUpiOverride] = useState(false);
   const [utr, setUtr] = useState('');
+  const [paypalRef, setPaypalRef] = useState('');
   const [licenseKey, setLicenseKey] = useState('');
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<'upi' | 'paypal' | null>(null);
 
-  // Sync default billing region automatically whenever modal opens for a different user country
   useEffect(() => {
     if (!open) return;
     const inferred = getDefaultCurrencyForCountry(user.sourceCountry);
@@ -94,6 +99,20 @@ export function BillingModal({
   const upiLink = buildUpiDeepLink(
     selectedPlan.inrPrice,
     `${PAYTM_BUSINESS_UPI.merchantNotePrefix} ${selectedPlan.name}`,
+  );
+
+  // Use PayPal direct currency when supported; otherwise bill USD exact launch price
+  const paypalCurrency = PAYPAL_SUPPORTED_CURRENCIES.has(displayCurrency)
+    ? displayCurrency
+    : 'USD';
+  const paypalAmount =
+    paypalCurrency === 'USD'
+      ? selectedPlan.usdPrice
+      : Number(convertCurrency(selectedPlan.usdPrice, 'USD', paypalCurrency as SupportedCurrency).toFixed(2));
+  const paypalCheckoutUrl = buildPayPalCheckoutUrl(
+    selectedPlan.name,
+    paypalAmount,
+    paypalCurrency,
   );
 
   const handleSelectCurrency = (code: SupportedCurrency) => {
@@ -115,11 +134,11 @@ export function BillingModal({
     return formatCurrencyAmount(converted, displayCurrency);
   };
 
-  const handleCopyUpi = async () => {
+  const copyValue = async (which: 'upi' | 'paypal', value: string) => {
     try {
-      await navigator.clipboard.writeText(PAYTM_BUSINESS_UPI.upiId);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 1800);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(which);
+      setTimeout(() => setCopiedKey(null), 1800);
     } catch {
       // ignore
     }
@@ -161,6 +180,48 @@ export function BillingModal({
       setMessage({
         type: 'err',
         text: err instanceof Error ? err.message : 'Could not submit UTR proof. Please retry.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePayPalProofSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = paypalRef.trim();
+    if (cleaned.length < 4 || cleaned.length > 100) {
+      setMessage({
+        type: 'err',
+        text: 'Please enter your PayPal Transaction ID or the email address used for payment (4–100 chars).',
+      });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onSubmitPayment({
+        id: `pp-${Date.now()}`,
+        userId: user.uid,
+        userEmail: user.email,
+        userName: user.fullName,
+        planId: selectedPlan.id,
+        planName: selectedPlan.name,
+        amountInr: selectedPlan.inrPrice,
+        amountUsd: selectedPlan.usdPrice,
+        currency: 'USD',
+        method: 'PayPal',
+        utr: cleaned,
+        status: 'pending',
+        submittedAt: new Date().toISOString(),
+      });
+      setPaypalRef('');
+      setMessage({
+        type: 'ok',
+        text: `PayPal proof "${cleaned}" submitted! Admin will confirm in PayPal and unlock ${selectedPlan.name} in 1 tap.`,
+      });
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not submit PayPal proof. Please retry.',
       });
     } finally {
       setSubmitting(false);
@@ -251,7 +312,7 @@ export function BillingModal({
             <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               Owner Lifetime Pro Account ({user.email}) — always unlimited free! Switch regions
-              below to preview India (Paytm UPI QR) vs International (Global Card) checkouts.
+              below to preview India (Paytm UPI QR) vs Global (PayPal) checkouts.
             </span>
           </div>
         )}
@@ -265,7 +326,7 @@ export function BillingModal({
             </span>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)]">
               <Globe className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
-              Region: {isIndiaRegion ? 'India (Paytm UPI)' : `Global (${displayCurrency})`}
+              Active: {isIndiaRegion ? 'India · Paytm Business UPI' : `Global · PayPal (${paypalCurrency})`}
             </span>
           </div>
 
@@ -343,43 +404,95 @@ export function BillingModal({
         </div>
 
         {/* REGION-AWARE PRIMARY CHECKOUT PANEL */}
-        {!isIndiaRegion && !showUpiOverride ? (
-          <section className="muted-surface space-y-3 rounded-2xl border border-[var(--brand)]/35 p-4">
+        {!showPaytmUpi ? (
+          <section className="muted-surface space-y-3 rounded-2xl border border-[#0070ba]/35 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand)] text-white">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0070ba] text-white">
                   <CreditCard className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-                    Global Card / International Checkout ({displayCurrency})
+                    Global Checkout — PayPal (Active · Direct Payout)
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Pay securely worldwide with Visa, Mastercard, Apple Pay, Google Pay, or PayPal
-                    via Gumroad / LemonSqueezy.
+                    Pay worldwide with PayPal balance, Visa, Mastercard, or debit card.
+                    {displayCurrency !== paypalCurrency &&
+                      ` Billed at $${selectedPlan.usdPrice.toFixed(2)} USD (≈ ${formatPlanAmount(selectedPlan, false)}).`}
                   </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <code className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-bold text-[#0070ba] dark:text-sky-400">
+                      {PAYPAL_CONFIG.businessEmail}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copyValue('paypal', PAYPAL_CONFIG.businessEmail)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      {copiedKey === 'paypal' ? 'Copied!' : 'Copy PayPal Email'}
+                    </button>
+                  </div>
                 </div>
               </div>
-              <span className="rounded-full bg-[var(--brand-soft)] px-2.5 py-1 text-xs font-extrabold text-[var(--brand)]">
-                {formatPlanAmount(selectedPlan, false)} ({selectedPlan.usdPrice.toFixed(2)} USD)
+              <span className="rounded-full bg-[#0070ba]/15 px-2.5 py-1 text-xs font-extrabold text-[#0070ba] dark:text-sky-300">
+                ${selectedPlan.usdPrice.toFixed(2)} USD
               </span>
             </div>
 
-            <a
-              href={selectedPlan.globalCheckoutLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="touch-target flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand)] px-4 py-3 text-xs font-bold text-white shadow-sm hover:bg-[var(--brand-hover)]"
-            >
-              <CreditCard className="h-4 w-4" aria-hidden="true" />
-              Pay {formatPlanAmount(selectedPlan, false)} via Global Card (Gumroad / LemonSqueezy)
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+              <a
+                href={paypalCheckoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="touch-target flex w-full items-center justify-center gap-2 rounded-xl bg-[#0070ba] px-4 py-3 text-xs font-bold text-white shadow-sm hover:bg-[#005ea6]"
+              >
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
+                Pay with PayPal ({formatCurrencyAmount(paypalAmount, paypalCurrency as SupportedCurrency)} {paypalCurrency})
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+
+              <a
+                href={PAYPAL_CONFIG.paypalMePlaceholder}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+              >
+                PayPal.me Link
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </div>
+
+            <form onSubmit={handlePayPalProofSubmit} className="space-y-2 pt-1">
+              <label
+                htmlFor="paypal-ref-input"
+                className="block text-xs font-semibold text-[var(--text-primary)]"
+              >
+                Already paid on PayPal? Enter Transaction ID or your PayPal Email for 1-tap unlock:
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="paypal-ref-input"
+                  type="text"
+                  maxLength={100}
+                  value={paypalRef}
+                  onChange={(e) => setPaypalRef(e.target.value)}
+                  placeholder="e.g. 9AB12345CD678901E or name@email.com"
+                  className="touch-target flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="touch-target rounded-xl bg-[var(--brand)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--brand-hover)] disabled:opacity-60"
+                >
+                  {submitting ? 'Submitting…' : 'Submit Proof'}
+                </button>
+              </div>
+            </form>
 
             <p className="rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3 py-2 text-[11px] font-semibold text-[var(--ok-text)]">
-              All international card payouts convert automatically to the owner&apos;s Indian bank
-              account (INR). Replace placeholder checkout links in{' '}
-              <code>src/config/billing.ts</code> anytime.
+              All PayPal payouts settle directly into the owner&apos;s verified account &amp;
+              convert automatically to INR in the owner&apos;s Indian bank.
             </p>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -388,7 +501,7 @@ export function BillingModal({
                 onClick={() => setShowUpiOverride(true)}
                 className="font-bold text-[var(--brand)] underline"
               >
-                Have an Indian UPI app? Pay ₹{selectedPlan.inrPrice} via Paytm UPI QR instead →
+                In India / have a UPI app? Pay ₹{selectedPlan.inrPrice} via Paytm UPI QR instead →
               </button>
             </div>
           </section>
@@ -402,7 +515,7 @@ export function BillingModal({
             <div className="space-y-3">
               <div>
                 <h2 className="text-sm font-extrabold text-[var(--text-primary)]">
-                  Live Paytm for Business UPI (India · Zero Current Account)
+                  Live Paytm for Business UPI (India · Active)
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   Payee:{' '}
@@ -416,11 +529,11 @@ export function BillingModal({
                   </code>
                   <button
                     type="button"
-                    onClick={handleCopyUpi}
+                    onClick={() => copyValue('upi', PAYTM_BUSINESS_UPI.upiId)}
                     className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)]"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    {copiedUpi ? 'Copied!' : 'Copy UPI ID'}
+                    {copiedKey === 'upi' ? 'Copied!' : 'Copy UPI ID'}
                   </button>
                 </div>
               </div>
@@ -466,7 +579,7 @@ export function BillingModal({
                   onClick={() => setShowUpiOverride(false)}
                   className="text-[11px] font-bold text-[var(--brand)] underline"
                 >
-                  ← Back to Global Card Checkout ({displayCurrency})
+                  ← Back to PayPal Checkout ({paypalCurrency})
                 </button>
               )}
             </div>
@@ -477,7 +590,7 @@ export function BillingModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="card-surface rounded-xl p-3 space-y-2">
             <h3 className="text-xs font-bold text-[var(--text-primary)]">
-              {showPaytmUpi ? 'Other Card / International Options' : 'India Direct Options'}
+              Optional Future Gateways
             </h3>
             <div className="flex flex-wrap gap-2">
               <a
@@ -500,7 +613,7 @@ export function BillingModal({
               </a>
             </div>
             <p className="text-[10px] text-[var(--text-muted)]">
-              All international payouts convert automatically to INR in the owner&apos;s bank.
+              Edit PayPal.me &amp; gateway placeholders anytime in <code>src/config/billing.ts</code>.
             </p>
           </div>
 

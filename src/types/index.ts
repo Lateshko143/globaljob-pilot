@@ -266,7 +266,7 @@ export interface PaymentSubmission {
   amountInr: number;
   amountUsd: number;
   currency: CurrencyMode;
-  method: 'Paytm UPI' | 'Razorpay' | 'Gumroad/LemonSqueezy' | 'License Key';
+  method: 'Paytm UPI' | 'PayPal' | 'Razorpay' | 'Gumroad/LemonSqueezy' | 'License Key';
   utr: string;
   status: 'pending' | 'approved' | 'rejected';
   submittedAt: string;

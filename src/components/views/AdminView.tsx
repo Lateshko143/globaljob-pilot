@@ -1,5 +1,5 @@
 import { CheckCircle2, Crown, ShieldCheck, Users, XCircle } from 'lucide-react';
-import { getPlanDisplayName, PAYTM_BUSINESS_UPI } from '../../config/billing';
+import { getPlanDisplayName, PAYPAL_CONFIG, PAYTM_BUSINESS_UPI } from '../../config/billing';
 import { formatDateTimeIST } from '../../services/gmailCalendarService';
 import type { ManagedUserRecord, PaymentSubmission } from '../../types';
 
@@ -23,23 +23,24 @@ export function AdminView({ paymentSubmissions, managedUsers, onReview }: AdminV
           <div>
             <h1 className="text-base font-extrabold">Admin Approvals — Owner Console</h1>
             <p className="mt-0.5 text-xs text-amber-100">
-              Visible exclusively to <code>lateshkohad143@gmail.com</code> · Merchant UPI:{' '}
-              <code>{PAYTM_BUSINESS_UPI.upiId}</code> ({PAYTM_BUSINESS_UPI.payeeName})
+              Visible exclusively to <code>lateshkohad143@gmail.com</code> · UPI:{' '}
+              <code>{PAYTM_BUSINESS_UPI.upiId}</code> · PayPal:{' '}
+              <code>{PAYPAL_CONFIG.businessEmail}</code>
             </p>
           </div>
         </div>
       </section>
 
-      {/* Pending UTR Verification Queue */}
+      {/* Pending Payment Proofs Verification Queue */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
           <ShieldCheck className="h-4 w-4 text-amber-500" aria-hidden="true" />
-          Pending Paytm UPI / Payment Proofs ({pending.length})
+          Pending Paytm UPI / PayPal Proofs ({pending.length})
         </h2>
 
         {pending.length === 0 ? (
           <div className="card-surface rounded-2xl p-6 text-center text-xs text-[var(--text-secondary)]">
-            All payment proofs reviewed! When a trial user submits a 12-digit UTR, it appears here for 1-tap Pro unlock.
+            All payment proofs reviewed! When a user submits a 12-digit UPI UTR or PayPal Transaction ID/Email, it appears here for 1-tap Pro unlock.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -53,7 +54,7 @@ export function AdminView({ paymentSubmissions, managedUsers, onReview }: AdminV
                     <p className="text-xs text-[var(--text-secondary)]">{sub.userEmail}</p>
                   </div>
                   <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold text-[var(--warn-text)]">
-                    PENDING
+                    PENDING · {sub.method}
                   </span>
                 </div>
 
@@ -69,8 +70,16 @@ export function AdminView({ paymentSubmissions, managedUsers, onReview }: AdminV
                     </p>
                   </div>
                   <div className="col-span-2">
-                    <p className="text-[10px] text-[var(--text-muted)]">12-Digit UTR / Transaction ID</p>
-                    <code className="text-sm font-extrabold text-[var(--text-primary)]">{sub.utr}</code>
+                    <p className="text-[10px] text-[var(--text-muted)]">
+                      {sub.method === 'PayPal'
+                        ? 'PayPal Transaction ID / Sender Email'
+                        : sub.method === 'Paytm UPI'
+                          ? '12-Digit UTR / Transaction ID'
+                          : 'Reference / License Key'}
+                    </p>
+                    <code className="text-sm font-extrabold text-[var(--text-primary)] break-all">
+                      {sub.utr}
+                    </code>
                   </div>
                 </div>
 
@@ -81,7 +90,15 @@ export function AdminView({ paymentSubmissions, managedUsers, onReview }: AdminV
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => onReview(sub, 'approved', 'Verified in Paytm Business app')}
+                    onClick={() =>
+                      onReview(
+                        sub,
+                        'approved',
+                        sub.method === 'PayPal'
+                          ? 'Verified in PayPal app'
+                          : 'Verified in Paytm Business app',
+                      )
+                    }
                     className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -89,7 +106,15 @@ export function AdminView({ paymentSubmissions, managedUsers, onReview }: AdminV
                   </button>
                   <button
                     type="button"
-                    onClick={() => onReview(sub, 'rejected', 'UTR not matched in Paytm Business')}
+                    onClick={() =>
+                      onReview(
+                        sub,
+                        'rejected',
+                        sub.method === 'PayPal'
+                          ? 'Payment not matched in PayPal'
+                          : 'UTR not matched in Paytm Business',
+                      )
+                    }
                     className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-[var(--danger-soft)] px-3 py-2 text-xs font-bold text-[var(--danger-text)]"
                   >
                     <XCircle className="h-4 w-4" aria-hidden="true" />

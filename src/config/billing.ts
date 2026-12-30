@@ -18,6 +18,14 @@ export const PAYTM_BUSINESS_UPI = {
   merchantNotePrefix: 'GlobalJobPilot',
 };
 
+export const PAYPAL_CONFIG = {
+  businessEmail: 'lateshkohad143@gmail.com',
+  // Replace with your active paypal.me handle when ready (e.g., https://www.paypal.me/yourhandle)
+  paypalMePlaceholder: 'https://www.paypal.me/YOUR_PAYPAL_USERNAME',
+  itemNamePrefix: 'GlobalJob Pilot',
+  defaultCurrency: 'USD',
+};
+
 export interface BillingPlanConfig {
   id: 'basic' | 'pro' | 'saver_3m';
   name: string;
@@ -121,6 +129,28 @@ export function buildUpiDeepLink(amountInr: number, note?: string): string {
   const cu = PAYTM_BUSINESS_UPI.currency;
   const tn = note ? `&tn=${encodeURIComponent(note)}` : '';
   return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=${cu}${tn}`;
+}
+
+/**
+ * Generates standard PayPal _xclick checkout URL (works worldwide with zero API setup)
+ * Example: https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=lateshkohad143@gmail.com&item_name=GlobalJob+Pilot+Pro&amount=5.25&currency_code=USD
+ */
+export function buildPayPalCheckoutUrl(
+  planName: string,
+  amountUsd: number,
+  currencyCode: string = 'USD',
+): string {
+  const shortPlan = planName.replace(/\s*Plan$/i, '');
+  const itemName = `${PAYPAL_CONFIG.itemNamePrefix} ${shortPlan}`.trim();
+  const params = new URLSearchParams({
+    cmd: '_xclick',
+    business: PAYPAL_CONFIG.businessEmail,
+    item_name: itemName,
+    amount: amountUsd.toFixed(2),
+    currency_code: currencyCode,
+    no_shipping: '1',
+  });
+  return `https://www.paypal.com/cgi-bin/webscr?${params.toString().replace(/%20/g, '+')}`;
 }
 
 export function getTrialDaysRemaining(trialEndsAt: string): number {
