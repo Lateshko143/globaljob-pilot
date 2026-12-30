@@ -16,7 +16,7 @@ import {
   SEED_UPDATES_FEED,
   SEED_VAULT_DOCS,
 } from '../data/seedData';
-import { deduplicateJobs } from '../services/geminiService';
+import { deduplicateJobs } from '../services/jobEngine';
 import {
   fetchUserCollectionRemote,
   loadManagedUsers,

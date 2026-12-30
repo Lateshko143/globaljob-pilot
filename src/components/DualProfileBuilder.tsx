@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { COMMON_COUNTRIES } from '../config/portals';
-import { parseCvWithAI, isGeminiConfigured } from '../services/geminiService';
+import { parseCvLocally } from '../services/jobEngine';
 import { sanitizeEducationDisplay } from '../services/scamEngine';
 import {
   convertCurrency,
@@ -146,7 +146,7 @@ export function DualProfileBuilder({
     setCvBanner('');
     try {
       const rawText = await file.text().catch(() => '');
-      const parsed = await parseCvWithAI(file.name, rawText, user);
+      const parsed = parseCvLocally(file.name, rawText, user);
       setFullName(parsed.fullName || fullName);
       setPhone(parsed.phone || phone);
       setEducationDisplay(sanitizeEducationDisplay(parsed.educationDisplay || educationDisplay));
@@ -162,7 +162,7 @@ export function DualProfileBuilder({
         setSelectedRoles((prev) => [...new Set([...roles, ...prev])]);
       }
       setCvBanner(
-        `Extracted via ${parsed.aiEngineUsed === 'gemini' ? 'Gemini AI' : 'instant local CV parser'} — review and manually override any field below before saving.`,
+        'Extracted instantly using built-in smart keyword rules — review and manually override any field below before saving.',
       );
     } finally {
       setParsing(false);
@@ -302,9 +302,7 @@ export function DualProfileBuilder({
                   : 'Upload PDF / DOCX / TXT CV to Auto-Fill'}
             </span>
             <span className="text-[11px] text-[var(--text-secondary)]">
-              {isGeminiConfigured
-                ? 'Powered by Gemini AI parser — all fields stay editable below.'
-                : 'Uses instant local CV parser fallback — all fields stay editable below.'}
+              Instant keyword &amp; pattern extraction — no API key needed, all fields stay editable.
             </span>
             <input
               type="file"

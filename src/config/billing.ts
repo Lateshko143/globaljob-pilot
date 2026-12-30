@@ -11,6 +11,9 @@ export const TRIAL_DURATION_DAYS = 14;
 
 export const LAUNCH_OFFER_BADGE = '25% OFF Launch Offer';
 
+export const NO_AI_SUBSCRIPTION_NOTE =
+  'No AI subscription or API key required — runs cleanly with built-in smart rules.';
+
 export const PAYTM_BUSINESS_UPI = {
   upiId: 'paytmqr11rtew4b9n@paytm',
   payeeName: 'Kohad Latesh Nilkanthbhai',
@@ -53,11 +56,11 @@ export const BILLING_PLANS: BillingPlanConfig[] = [
     usdPrice: 2.99,
     durationDays: 30,
     features: [
-      '30+ verified portals worldwide (region-aware)',
+      '38+ verified portals worldwide (region-aware)',
       'Anti-scam shield & country agency checks',
       'Global 13-currency salary converter',
       'A-to-Z Tracker Table + CSV export',
-      'Up to 30 AI Job Checks / month',
+      'Built-in smart job & scam checks (no API key)',
     ],
     razorpayLink: 'https://rzp.io/l/globaljob-pilot-basic-placeholder',
     globalCheckoutLink: 'https://globaljobpilot.lemonsqueezy.com/buy/basic-placeholder',
@@ -75,9 +78,9 @@ export const BILLING_PLANS: BillingPlanConfig[] = [
     durationDays: 30,
     features: [
       'Everything in Basic Plan',
-      'Unlimited Gemini AI CV Parsing & Match Scoring',
+      'Unlimited Smart CV Parsing & Match Scoring',
       '1-Tap Assisted Apply Kit & Gmail Draft builder',
-      'Gmail Inbox Triage + IST Interview Calendar reminders',
+      'Gmail Keyword Triage + IST Interview Calendar reminders',
       'Private Documents Vault (Zero Auto-Leak approval log)',
       'Hindi / Gujarati quick-read status labels',
     ],

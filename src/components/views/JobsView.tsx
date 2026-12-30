@@ -10,7 +10,7 @@ import {
 import { getPortalsForCountry, PORTAL_REGIONS } from '../../config/portals';
 import { JobCard } from '../JobCard';
 import { Modal } from '../Modal';
-import { analyzeJobWithAI, buildDedupKey, isGeminiConfigured } from '../../services/geminiService';
+import { analyzeJobLocally, buildDedupKey } from '../../services/jobEngine';
 import type { JobListing, JobStatus, LangHintMode, PortalRegion, UserProfile, VisaTag } from '../../types';
 
 interface JobsViewProps {
@@ -104,7 +104,7 @@ export function JobsView({
     try {
       const minSal = Number(scanForm.salaryAedMin) || undefined;
       const maxSal = Number(scanForm.salaryAedMax) || undefined;
-      const analysis = await analyzeJobWithAI(
+      const analysis = analyzeJobLocally(
         {
           company: scanForm.company.trim(),
           title: scanForm.title.trim(),
@@ -119,7 +119,7 @@ export function JobsView({
       const newJob: JobListing = {
         id: `job-${Date.now()}`,
         dateFound: new Date().toISOString().slice(0, 10),
-        source: `AI Scanner (${analysis.aiEngineUsed === 'gemini' ? 'Gemini' : 'Safety Engine'})`,
+        source: 'Smart Safety Scanner',
         portalId: 'manual',
         company: scanForm.company.trim(),
         companyVerification:
@@ -301,7 +301,7 @@ export function JobsView({
             className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--brand-hover)]"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            AI Scan &amp; Add Job
+            Smart Scan &amp; Add Job
           </button>
         </div>
 
@@ -378,19 +378,15 @@ export function JobsView({
         </div>
       )}
 
-      {/* AI Job Scanner Modal */}
+      {/* Smart Job Scanner Modal */}
       <Modal
         open={scanOpen}
         onClose={() => {
           setScanOpen(false);
           setScanFeedback('');
         }}
-        title="AI Job Match & Anti-Scam Scanner"
-        subtitle={
-          isGeminiConfigured
-            ? 'Powered by Gemini API + deterministic safety engine'
-            : 'Using local instant AI mock/safety engine (add VITE_GEMINI_API_KEY anytime)'
-        }
+        title="Smart Job Match & Anti-Scam Scanner"
+        subtitle="No AI subscription or API key required — runs cleanly with built-in smart rules."
       >
         <form onSubmit={handleAnalyzeSubmit} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

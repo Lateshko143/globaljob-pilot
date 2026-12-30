@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { formatFileSize } from '../../services/currencyService';
 import { formatDateTimeIST } from '../../services/gmailCalendarService';
-import { parseCvWithAI, isGeminiConfigured } from '../../services/geminiService';
+import { parseCvLocally } from '../../services/jobEngine';
 import { uploadVaultFile } from '../../services/storageService';
 import type { ParsedCvResult, UserProfile, VaultDocType, VaultDocument } from '../../types';
 
@@ -61,10 +61,10 @@ export function VaultView({
 
       if (docType === 'CV') {
         const rawText = await file.text().catch(() => '');
-        const parsed = await parseCvWithAI(file.name, rawText, user);
+        const parsed = parseCvLocally(file.name, rawText, user);
         setParsedResult(parsed);
         setStatusMsg(
-          `Uploaded securely & parsed via ${parsed.aiEngineUsed === 'gemini' ? 'Gemini AI' : 'local ATS parser'}! Review JSON below before saving.`,
+          'Uploaded securely & extracted with built-in smart rules! Review JSON below before saving.',
         );
       } else {
         setStatusMsg(`Uploaded "${file.name}" into your locked Private Vault (Zero Auto-Leak).`);
@@ -150,7 +150,7 @@ export function VaultView({
             {uploading ? 'Encrypting & Uploading…' : `Tap to upload ${docType} (${docType === 'CV' ? 'auto-runs ATS Parser' : 'locked storage'})`}
           </span>
           <span className="text-[11px] text-[var(--text-secondary)]">
-            Max 10 MB · {isGeminiConfigured ? 'Gemini CV Parser Live' : 'Demo ATS Parser Ready'}
+            Max 10 MB · Built-in smart ATS keyword parser (no API key needed)
           </span>
           <input
             type="file"

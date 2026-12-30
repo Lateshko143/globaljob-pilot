@@ -7,40 +7,9 @@ import type {
 } from '../types';
 import { analyzeScamRisk, sanitizeEducationDisplay } from './scamEngine';
 
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
-
-export const isGeminiConfigured = Boolean(
-  GEMINI_API_KEY && !String(GEMINI_API_KEY).includes('your_gemini'),
-);
-
-async function callGeminiJson<T>(prompt: string): Promise<T | null> {
-  if (!isGeminiConfigured) return null;
-  try {
-    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.15,
-        },
-      }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) return null;
-    return JSON.parse(rawText) as T;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Local deterministic match scorer (used as instant fallback when Gemini API key is absent)
+ * Pure local rule-based job matching, anti-scam checking, CV parsing, and Gmail triage.
+ * Zero external AI API calls, zero API keys, zero subscription required.
  */
 export function computeLocalMatchScore(
   input: {
@@ -118,11 +87,11 @@ export function computeLocalMatchScore(
 
   // Outside country eligibility
   let outsideEligible: boolean | 'unknown' = 'unknown';
-  if (/inside\s*(uae|dubai|country)\s*only|visit\s*visa\s*only|cancelled\s*visa\s*only/i.test(hay)) {
+  if (/inside\s*(uae|dubai|country)\s*only|visit\s*visa\s*only|cancelled\s*visa\s*only|local\s*hiring\s*only/i.test(hay)) {
     outsideEligible = false;
     score -= 35;
-    reasons.push('Strictly requires applicant to already be inside target country / visit visa');
-  } else if (/overseas|india|abroad|relocation|visa\s*provided|employment\s*visa|outside\s*uae/i.test(hay)) {
+    reasons.push('Strictly requires applicant to already be inside target country / local authorization');
+  } else if (/overseas|india|abroad|relocation|visa\s*provided|employment\s*visa|visa\s*sponsor|outside\s*uae/i.test(hay)) {
     outsideEligible = true;
     score += 5;
   }
@@ -146,9 +115,9 @@ export function computeLocalMatchScore(
 }
 
 /**
- * Analyze a pasted job description / email / link using Gemini API (with deterministic fallback)
+ * Analyze a pasted job description / email / link using pure rule-based safety & match logic.
  */
-export async function analyzeJobWithAI(
+export function analyzeJobLocally(
   payload: {
     company: string;
     title: string;
@@ -159,57 +128,9 @@ export async function analyzeJobWithAI(
     salaryAedMax?: number;
   },
   profile: UserProfile,
-): Promise<ScannedJobResult> {
+): ScannedJobResult {
   const localScam = analyzeScamRisk(payload);
   const localMatch = computeLocalMatchScore(payload, profile);
-
-  const aiResult = await callGeminiJson<{
-    matchScore: number;
-    matchReasons: string[];
-    scamRisk: 'Low' | 'Medium' | 'High';
-    scamScore: number;
-    scamReasons: string[];
-    outsideCountryEligible: boolean | 'unknown';
-    reasonOrNextStep: string;
-  }>(
-    `You are an anti-scam GCC job verification assistant. Never mention "10th fail".
-Candidate: ${JSON.stringify({
-      from: `${profile.sourceCity}, ${profile.sourceCountry}`,
-      to: `${profile.targetCity}, ${profile.targetCountry}`,
-      education: profile.educationDisplay,
-      priorityRoles: profile.priorityRoles,
-      excludedKeywords: profile.excludedKeywords,
-      applyingFromOutside: profile.applyingFromOutside,
-    })}
-Job to evaluate: ${JSON.stringify(payload)}
-Return JSON: { matchScore (0-100), matchReasons (string[]), scamRisk ("Low"|"Medium"|"High"), scamScore (0-100), scamReasons (string[]), outsideCountryEligible (true|false|"unknown"), reasonOrNextStep (string) }.`,
-  );
-
-  if (aiResult) {
-    const combinedScore = Math.max(localScam.score, aiResult.scamScore);
-    const combinedRisk = combinedScore >= 60 ? 'High' : combinedScore >= 30 ? 'Medium' : 'Low';
-    const combinedReasons = [...new Set([...localScam.reasons, ...(aiResult.scamReasons || [])])];
-
-    return {
-      matchScore: Math.max(0, Math.min(100, aiResult.matchScore)),
-      matchReasons: aiResult.matchReasons?.length ? aiResult.matchReasons : localMatch.reasons,
-      scamRisk: combinedRisk,
-      scamScore: combinedScore,
-      scamReasons: combinedReasons,
-      outsideCountryEligible: aiResult.outsideCountryEligible ?? localMatch.outsideEligible,
-      suggestedStatus:
-        combinedRisk === 'High'
-          ? 'Scam Quarantined'
-          : aiResult.outsideCountryEligible === false
-            ? 'Not Eligible'
-            : 'Queued',
-      reasonOrNextStep:
-        combinedRisk === 'High'
-          ? 'BLOCKED — High scam risk detected by AI + Safety Engine'
-          : aiResult.reasonOrNextStep || 'Review Apply Kit before submitting',
-      aiEngineUsed: 'gemini',
-    };
-  }
 
   return {
     matchScore: localMatch.score,
@@ -232,40 +153,20 @@ Return JSON: { matchScore (0-100), matchReasons (string[]), scamRisk ("Low"|"Med
         : localMatch.excludedHit
           ? `Skipped: excluded keyword "${localMatch.excludedHit}"`
           : localMatch.outsideEligible === false
-            ? 'Not Eligible: Inside target country only'
+            ? 'Not Eligible: Local hiring / inside target country only'
             : 'Ready for Assisted Apply Kit',
-    aiEngineUsed: 'local-engine',
+    engineUsed: 'local-rules',
   };
 }
 
 /**
- * Parse uploaded CV text / filename into structured JSON profile
+ * Keyword / regex CV parser — runs instantaneously offline with zero external API calls.
  */
-export async function parseCvWithAI(
+export function parseCvLocally(
   fileName: string,
   extractedText: string,
   currentProfile: UserProfile,
-): Promise<ParsedCvResult> {
-  const aiParsed = await callGeminiJson<Omit<ParsedCvResult, 'aiEngineUsed'>>(
-    `Extract structured candidate profile JSON from this CV text.
-Rule: Never output "10th fail" — always output "10th Standard (GSEB)" or equivalent clean wording.
-Filename: ${fileName}
-Text: ${extractedText.slice(0, 6000)}
-Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, company, location, period, highlights}], skills: string[], licenses: string[], languages: [{language, level}], noticePeriod, suggestedRoles: string[] }`,
-  );
-
-  if (aiParsed?.fullName) {
-    return {
-      ...aiParsed,
-      educationDisplay: sanitizeEducationDisplay(aiParsed.educationDisplay || currentProfile.educationDisplay),
-      suggestedRoles: aiParsed.suggestedRoles?.length
-        ? aiParsed.suggestedRoles
-        : currentProfile.priorityRoles.p1.slice(0, 4),
-      aiEngineUsed: 'gemini',
-    };
-  }
-
-  // Realistic local extraction fallback
+): ParsedCvResult {
   const emailMatch = extractedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}/);
   const phoneMatch = extractedText.match(/\+?\d[\d\s-]{8,14}\d/);
   const lower = `${fileName} ${extractedText}`.toLowerCase();
@@ -286,48 +187,78 @@ Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, co
     ['pantry', 'Pantry Assistant'],
     ['cleaner', 'Office Cleaner'],
     ['cashier', 'Retail Cashier'],
-    ['support', 'Customer Support'],
+    ['customer support', 'Customer Support'],
+    ['data entry', 'Data Entry Operator'],
+    ['virtual assistant', 'Virtual Assistant'],
     ['developer', 'Software Developer'],
     ['designer', 'UI/UX Designer'],
   ];
+
   skillHints.forEach(([hint, role]) => {
     if (lower.includes(hint)) {
       detectedSkills.add(hint.replace(/\b\w/g, (c) => c.toUpperCase()));
       suggestedRoles.add(role);
     }
   });
+
   if (suggestedRoles.size < 3) {
     currentProfile.priorityRoles.p2.slice(0, 2).forEach((r) => suggestedRoles.add(r));
   }
+
+  let educationDisplay = currentProfile.educationDisplay;
+  if (/10th|ssc|gseb/i.test(lower)) {
+    educationDisplay = '10th Standard (GSEB)';
+  } else if (/12th|hsc/i.test(lower)) {
+    educationDisplay = '12th Standard';
+  } else if (/diploma/i.test(lower)) {
+    educationDisplay = 'Diploma';
+  } else if (/bachelor|b\.sc|b\.com|b\.a|b\.tech|graduate/i.test(lower)) {
+    educationDisplay = "Bachelor's Degree";
+  }
+
+  let noticePeriod = currentProfile.noticePeriod;
+  if (/immediate/i.test(lower)) {
+    noticePeriod = 'Immediate';
+  } else if (/15\s*days?/i.test(lower)) {
+    noticePeriod = '15 Days';
+  } else if (/30\s*days?|1\s*month/i.test(lower)) {
+    noticePeriod = '30 Days';
+  }
+
+  const licenses =
+    /motorcycle|licence|license|driving|lmv|hmv/i.test(lower)
+      ? [...new Set([...currentProfile.licenses, 'Valid Indian Motorcycle Licence (Non-Transport)'])]
+      : currentProfile.licenses;
 
   return {
     fullName: currentProfile.fullName,
     email: emailMatch ? emailMatch[0] : currentProfile.email,
     phone: phoneMatch ? phoneMatch[0].trim() : currentProfile.phone,
-    educationDisplay: sanitizeEducationDisplay(
-      lower.includes('10th') || lower.includes('gseb') ? '10th Standard (GSEB)' : currentProfile.educationDisplay,
-    ),
+    educationDisplay: sanitizeEducationDisplay(educationDisplay),
     experience: currentProfile.experience,
     skills: Array.from(detectedSkills),
-    licenses: lower.includes('motorcycle') || lower.includes('licence') || lower.includes('license')
-      ? [...new Set([...currentProfile.licenses, 'Valid Indian Motorcycle Licence (Non-Transport)'])]
-      : currentProfile.licenses,
+    licenses,
     languages: currentProfile.languages,
-    noticePeriod: lower.includes('immediate') ? 'Immediate' : currentProfile.noticePeriod,
+    noticePeriod,
     suggestedRoles: Array.from(suggestedRoles).slice(0, 8),
-    aiEngineUsed: 'local-engine',
+    engineUsed: 'local-rules',
   };
 }
 
 /**
- * Triage an incoming email snippet into [INTERVIEW], [ASSESSMENT], [TALENT POOL], [REJECTED], or [SCAM ALERT]
+ * Rule-based keyword triage for incoming Gmail messages.
  */
 export function triageEmailLocally(params: {
   from: string;
   fromEmail: string;
   subject: string;
   body: string;
-}): { category: EmailCategory; scamRisk: 'Low' | 'Medium' | 'High'; scamReasons: string[]; actionSummary: string } {
+}): {
+  category: EmailCategory;
+  scamRisk: 'Low' | 'Medium' | 'High';
+  scamReasons: string[];
+  actionSummary: string;
+} {
   const scam = analyzeScamRisk({
     company: params.from,
     title: params.subject,

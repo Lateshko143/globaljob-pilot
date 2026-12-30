@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../Modal';
 import { buildGoogleCalendarUrl, formatDateTimeIST } from '../../services/gmailCalendarService';
-import { triageEmailLocally } from '../../services/geminiService';
+import { triageEmailLocally } from '../../services/jobEngine';
 import type { EmailCategory, EmailMessage, UserProfile } from '../../types';
 
 interface InboxViewProps {

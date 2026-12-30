@@ -294,7 +294,7 @@ export interface ScannedJobResult {
   outsideCountryEligible: boolean | 'unknown';
   suggestedStatus: JobStatus;
   reasonOrNextStep: string;
-  aiEngineUsed: 'gemini' | 'local-engine';
+  engineUsed: 'local-rules';
 }
 
 export interface ParsedCvResult {
@@ -308,5 +308,5 @@ export interface ParsedCvResult {
   languages: LanguageSkill[];
   noticePeriod: string;
   suggestedRoles?: string[];
-  aiEngineUsed: 'gemini' | 'local-engine';
+  engineUsed: 'local-rules';
 }

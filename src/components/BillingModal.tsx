@@ -19,6 +19,7 @@ import {
   getPlanDisplayName,
   getTrialDaysRemaining,
   LAUNCH_OFFER_BADGE,
+  NO_AI_SUBSCRIPTION_NOTE,
   PAYPAL_CONFIG,
   PAYTM_BUSINESS_UPI,
   type BillingPlanConfig,
@@ -316,6 +317,11 @@ export function BillingModal({
             </span>
           </div>
         )}
+
+        {/* No AI Subscription / Built-in Smart Rules Callout */}
+        <p className="rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3 py-2 text-xs font-semibold text-[var(--ok-text)]">
+          {NO_AI_SUBSCRIPTION_NOTE}
+        </p>
 
         {/* Region-Aware Currency Switch + Launch Offer Badge */}
         <div className="space-y-2.5">

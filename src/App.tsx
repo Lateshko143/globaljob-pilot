@@ -128,6 +128,9 @@ function GlobalJobPilotApp() {
               100% global multi-country job search, Anti-Scam Shield, Gmail Triage, Private Vault
               &amp; Assisted Apply — 14-day free trial included.
             </p>
+            <p className="mt-2 rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3 py-2 text-[11px] font-semibold text-[var(--ok-text)]">
+              No AI subscription or API key required — runs cleanly with built-in smart rules.
+            </p>
           </div>
           <button
             type="button"

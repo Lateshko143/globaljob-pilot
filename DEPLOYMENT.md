@@ -30,7 +30,6 @@ npm run build
    VITE_FIREBASE_MESSAGING_SENDER_ID=...
    VITE_FIREBASE_APP_ID=...
    VITE_ADMIN_EMAIL=lateshkohad143@gmail.com
-   VITE_GEMINI_API_KEY=           # Optional
    VITE_GOOGLE_OAUTH_CLIENT_ID=   # Optional (Gmail readonly/compose)
    ```
 6. **Authentication → Settings → Authorized domains:** add `lateshko143.github.io` (and any custom domain).

@@ -170,9 +170,14 @@ export function ProfileView({
           )}
         </div>
 
-        <div className="rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3.5 py-2.5 text-xs text-[var(--ok-text)]">
-          <strong>Auto-Updates Enabled:</strong> You always get the latest version, job portals,
-          and anti-scam rules automatically in the background without re-downloading.
+        <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3.5 py-2.5 text-xs text-[var(--ok-text)]">
+          <p>
+            <strong>Auto-Updates Enabled:</strong> You always get the latest version, job portals,
+            and anti-scam rules automatically in the background without re-downloading.
+          </p>
+          <p className="font-semibold">
+            No AI subscription or API key required — runs cleanly with built-in smart rules.
+          </p>
         </div>
       </section>
 
