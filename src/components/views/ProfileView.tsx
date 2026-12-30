@@ -1,6 +1,7 @@
-import { Crown, RefreshCcw, UserCheck } from 'lucide-react';
+import { CheckCircle2, Crown, Download, RefreshCcw, RefreshCw, Share, UserCheck } from 'lucide-react';
 import { getPlanDisplayName, getTrialDaysRemaining } from '../../config/billing';
 import { DualProfileBuilder } from '../DualProfileBuilder';
+import type { PwaInstallState } from '../../services/pwaService';
 import type { ThemePreference } from '../../hooks/useTheme';
 import type { UserProfile } from '../../types';
 
@@ -9,6 +10,8 @@ interface ProfileViewProps {
   isDemoMode: boolean;
   themePreference: ThemePreference;
   onThemePreferenceChange: (p: ThemePreference) => void;
+  pwaState: PwaInstallState;
+  onInstallPwa: () => void;
   onSaveProfile: (patch: Partial<UserProfile>) => Promise<void>;
   onOpenBilling: () => void;
   onOpenAccount: () => void;
@@ -20,6 +23,8 @@ export function ProfileView({
   isDemoMode,
   themePreference,
   onThemePreferenceChange,
+  pwaState,
+  onInstallPwa,
   onSaveProfile,
   onOpenBilling,
   onOpenAccount,
@@ -123,6 +128,51 @@ export function ProfileView({
               {opt}
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* App Install & Auto-Updates (About PWA) */}
+      <section className="card-surface space-y-3 rounded-2xl p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
+              <RefreshCw className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+              About App &amp; Auto-Updates
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              GlobalJob Pilot v2.0.0 · Installable Progressive Web App (no Play Store or App Store needed).
+            </p>
+          </div>
+
+          {pwaState.isInstalled ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ok-soft)] px-3 py-1 text-xs font-bold text-[var(--ok-text)]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Installed ✓
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={onInstallPwa}
+              className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand)] px-3.5 py-2 text-xs font-bold text-white hover:bg-[var(--brand-hover)]"
+            >
+              {pwaState.isIosSafari && !pwaState.canPrompt ? (
+                <>
+                  <Share className="h-3.5 w-3.5" aria-hidden="true" />
+                  Install on iPhone
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Install App
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-emerald-500/30 bg-[var(--ok-soft)] px-3.5 py-2.5 text-xs text-[var(--ok-text)]">
+          <strong>Auto-Updates Enabled:</strong> You always get the latest version, job portals,
+          and anti-scam rules automatically in the background without re-downloading.
         </div>
       </section>
 

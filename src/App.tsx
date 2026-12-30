@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { AppStateProvider, useAppState } from './hooks/useAppState';
 import { useTheme } from './hooks/useTheme';
@@ -7,6 +7,7 @@ import { ApplyKitModal } from './components/ApplyKitModal';
 import { BillingModal } from './components/BillingModal';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { OnboardingModal } from './components/OnboardingModal';
+import { InstallAppBanner, IosInstallGuideModal } from './components/InstallAppBanner';
 import { DashboardView } from './components/views/DashboardView';
 import { JobsView } from './components/views/JobsView';
 import { TrackerView } from './components/views/TrackerView';
@@ -15,7 +16,13 @@ import { InboxView } from './components/views/InboxView';
 import { VaultView } from './components/views/VaultView';
 import { ProfileView } from './components/views/ProfileView';
 import { AdminView } from './components/views/AdminView';
-import { initPwaListener, promptPwaInstall, subscribePwaInstall } from './services/pwaService';
+import {
+  getPwaInstallState,
+  initPwaListener,
+  promptPwaInstall,
+  subscribePwaState,
+  type PwaInstallState,
+} from './services/pwaService';
 import type { JobListing, TabId } from './types';
 
 function GlobalJobPilotApp() {
@@ -57,11 +64,39 @@ function GlobalJobPilotApp() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [canInstallPwa, setCanInstallPwa] = useState(false);
+  const [pwaState, setPwaState] = useState<PwaInstallState>(() => getPwaInstallState());
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [installBannerDismissed, setInstallBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('gjp_install_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     initPwaListener();
-    return subscribePwaInstall(setCanInstallPwa);
+    return subscribePwaState(setPwaState);
+  }, []);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (pwaState.canPrompt) {
+      const outcome = await promptPwaInstall();
+      if (outcome === 'unavailable') {
+        setInstallGuideOpen(true);
+      }
+      return;
+    }
+    setInstallGuideOpen(true);
+  }, [pwaState.canPrompt]);
+
+  const handleDismissInstallBanner = useCallback(() => {
+    setInstallBannerDismissed(true);
+    try {
+      sessionStorage.setItem('gjp_install_dismissed', '1');
+    } catch {
+      // ignore
+    }
   }, []);
 
   // Guard Admin tab if user switches away from owner account
@@ -124,27 +159,35 @@ function GlobalJobPilotApp() {
       quarantinedCount={quarantinedCount}
       unreadInboxCount={unreadInboxCount}
       pendingPaymentsCount={pendingPaymentsCount}
-      canInstallPwa={canInstallPwa}
-      onInstallPwa={() => void promptPwaInstall()}
+      canInstallPwa={!pwaState.isInstalled && (pwaState.canPrompt || pwaState.isIosSafari)}
+      onInstallPwa={() => void handleInstallPwa()}
       onOpenNotifications={() => setNotifOpen(true)}
       onOpenBilling={() => setBillingOpen(true)}
       onOpenAccount={() => setAccountOpen(true)}
     >
       {activeTab === 'dashboard' && (
-        <DashboardView
-          user={user}
-          jobs={jobs}
-          updatesFeed={updatesFeed}
-          followUpDueCount={followUpDueCount}
-          quarantinedCount={quarantinedCount}
-          unreadInboxCount={unreadInboxCount}
-          langHint={langHint}
-          onTabChange={setActiveTab}
-          onOpenApplyKit={setApplyJob}
-          onUpdateJobStatus={updateJobStatus}
-          onOpenBilling={() => setBillingOpen(true)}
-          onOpenAccount={() => setAccountOpen(true)}
-        />
+        <>
+          <InstallAppBanner
+            pwaState={pwaState}
+            dismissed={installBannerDismissed}
+            onDismiss={handleDismissInstallBanner}
+            onInstallClick={() => void handleInstallPwa()}
+          />
+          <DashboardView
+            user={user}
+            jobs={jobs}
+            updatesFeed={updatesFeed}
+            followUpDueCount={followUpDueCount}
+            quarantinedCount={quarantinedCount}
+            unreadInboxCount={unreadInboxCount}
+            langHint={langHint}
+            onTabChange={setActiveTab}
+            onOpenApplyKit={setApplyJob}
+            onUpdateJobStatus={updateJobStatus}
+            onOpenBilling={() => setBillingOpen(true)}
+            onOpenAccount={() => setAccountOpen(true)}
+          />
+        </>
       )}
 
       {activeTab === 'jobs' && (
@@ -195,6 +238,8 @@ function GlobalJobPilotApp() {
           isDemoMode={isDemoMode}
           themePreference={preference}
           onThemePreferenceChange={setPreference}
+          pwaState={pwaState}
+          onInstallPwa={() => void handleInstallPwa()}
           onSaveProfile={updateProfileLocal}
           onOpenBilling={() => setBillingOpen(true)}
           onOpenAccount={() => setAccountOpen(true)}
@@ -243,6 +288,12 @@ function GlobalJobPilotApp() {
         isDemoMode={isDemoMode}
         onSwitchDemo={switchDemoAccount}
         onSavePreferences={updateProfileLocal}
+      />
+
+      <IosInstallGuideModal
+        open={installGuideOpen}
+        onClose={() => setInstallGuideOpen(false)}
+        isIos={pwaState.isIosSafari}
       />
     </Layout>
   );
