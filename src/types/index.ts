@@ -307,5 +307,6 @@ export interface ParsedCvResult {
   licenses: string[];
   languages: LanguageSkill[];
   noticePeriod: string;
+  suggestedRoles?: string[];
   aiEngineUsed: 'gemini' | 'local-engine';
 }

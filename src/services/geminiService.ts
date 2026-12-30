@@ -251,13 +251,16 @@ export async function parseCvWithAI(
 Rule: Never output "10th fail" — always output "10th Standard (GSEB)" or equivalent clean wording.
 Filename: ${fileName}
 Text: ${extractedText.slice(0, 6000)}
-Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, company, location, period, highlights}], skills: string[], licenses: string[], languages: [{language, level}], noticePeriod }`,
+Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, company, location, period, highlights}], skills: string[], licenses: string[], languages: [{language, level}], noticePeriod, suggestedRoles: string[] }`,
   );
 
   if (aiParsed?.fullName) {
     return {
       ...aiParsed,
       educationDisplay: sanitizeEducationDisplay(aiParsed.educationDisplay || currentProfile.educationDisplay),
+      suggestedRoles: aiParsed.suggestedRoles?.length
+        ? aiParsed.suggestedRoles
+        : currentProfile.priorityRoles.p1.slice(0, 4),
       aiEngineUsed: 'gemini',
     };
   }
@@ -268,23 +271,34 @@ Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, co
   const lower = `${fileName} ${extractedText}`.toLowerCase();
 
   const detectedSkills = new Set(currentProfile.skills);
-  const skillHints = [
-    'housekeeping',
-    'kitchen steward',
-    'visual quality',
-    'packaging',
-    'barcode',
-    'warehouse',
-    'delivery',
-    'pantry',
-    'cleaner',
-    'laundry',
+  const suggestedRoles = new Set<string>(currentProfile.priorityRoles.p1.slice(0, 2));
+  const skillHints: Array<[string, string]> = [
+    ['housekeeping', 'Housekeeping Attendant'],
+    ['room attendant', 'Room Attendant'],
+    ['kitchen steward', 'Kitchen Steward'],
+    ['laundry', 'Laundry Attendant'],
+    ['visual quality', 'Visual Quality Checker'],
+    ['packaging', 'Table Packaging Associate'],
+    ['barcode', 'Sticker / Barcode Labeling'],
+    ['warehouse', 'Warehouse Assistant'],
+    ['delivery', 'Delivery Executive'],
+    ['driver', 'Delivery Driver'],
+    ['pantry', 'Pantry Assistant'],
+    ['cleaner', 'Office Cleaner'],
+    ['cashier', 'Retail Cashier'],
+    ['support', 'Customer Support'],
+    ['developer', 'Software Developer'],
+    ['designer', 'UI/UX Designer'],
   ];
-  skillHints.forEach((h) => {
-    if (lower.includes(h)) {
-      detectedSkills.add(h.replace(/\b\w/g, (c) => c.toUpperCase()));
+  skillHints.forEach(([hint, role]) => {
+    if (lower.includes(hint)) {
+      detectedSkills.add(hint.replace(/\b\w/g, (c) => c.toUpperCase()));
+      suggestedRoles.add(role);
     }
   });
+  if (suggestedRoles.size < 3) {
+    currentProfile.priorityRoles.p2.slice(0, 2).forEach((r) => suggestedRoles.add(r));
+  }
 
   return {
     fullName: currentProfile.fullName,
@@ -300,6 +314,7 @@ Return JSON: { fullName, email, phone, educationDisplay, experience: [{title, co
       : currentProfile.licenses,
     languages: currentProfile.languages,
     noticePeriod: lower.includes('immediate') ? 'Immediate' : currentProfile.noticePeriod,
+    suggestedRoles: Array.from(suggestedRoles).slice(0, 8),
     aiEngineUsed: 'local-engine',
   };
 }
