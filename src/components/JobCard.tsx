@@ -14,6 +14,7 @@ import { formatAedAndInr } from '../services/currencyService';
 import { getFollowUpStatus } from '../services/gmailCalendarService';
 import { getRiskLabel, getStatusLabel } from '../services/i18nHints';
 import { SKIP_REJECT_REASONS } from '../config/portals';
+import { DemoBadge } from './DemoBadge';
 import type { JobListing, JobStatus, LangHintMode } from '../types';
 
 interface JobCardProps {
@@ -74,6 +75,7 @@ export function JobCard({ job, langHint, onOpenApplyKit, onUpdateStatus }: JobCa
           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPillClass}`}>
             {getStatusLabel(job.status, langHint)}
           </span>
+          {job.isDemo && <DemoBadge />}
           {job.visaTag ? (
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${

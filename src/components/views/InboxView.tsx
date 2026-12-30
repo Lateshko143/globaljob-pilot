@@ -1,22 +1,38 @@
 import { useMemo, useState } from 'react';
 import {
   CalendarPlus,
+  Download,
   ExternalLink,
   Mail,
   Plus,
+  RefreshCw,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { Modal } from '../Modal';
-import { buildGoogleCalendarUrl, formatDateTimeIST } from '../../services/gmailCalendarService';
+import { DemoBadge } from '../DemoBadge';
+import {
+  buildGoogleCalendarUrl,
+  buildRichCalendarDetails,
+  downloadInterviewIcs,
+  fetchRecentJobEmailsClientSide,
+  formatDateTimeGST,
+  formatDateTimeIST,
+} from '../../services/gmailCalendarService';
 import { triageEmailLocally } from '../../services/jobEngine';
-import type { EmailCategory, EmailMessage, UserProfile } from '../../types';
+import type { EmailCategory, EmailMessage, TabId, UserProfile } from '../../types';
 
 interface InboxViewProps {
   user: UserProfile;
   emails: EmailMessage[];
+  gmailReadAllowed: boolean;
+  calendarAutoAddAllowed: boolean;
+  gmailAccessToken: string | null;
+  onEnableGmailPermission: () => void;
   onConnectGmail: () => Promise<void>;
   onAddEmail: (email: EmailMessage) => void;
   onMarkRead: (emailId: string) => void;
+  onNavigateTab: (tab: TabId) => void;
 }
 
 const CATEGORIES: Array<'All' | EmailCategory> = [
@@ -49,18 +65,74 @@ const badgeTone = (cat: EmailCategory) => {
 export function InboxView({
   user,
   emails,
+  gmailReadAllowed,
+  calendarAutoAddAllowed,
+  gmailAccessToken,
+  onEnableGmailPermission,
   onConnectGmail,
   onAddEmail,
   onMarkRead,
+  onNavigateTab,
 }: InboxViewProps) {
   const [filterCat, setFilterCat] = useState<'All' | EmailCategory>('All');
   const [composeOpen, setComposeOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState('');
   const [form, setForm] = useState({ from: '', fromEmail: '', subject: '', body: '' });
 
   const visible = useMemo(
     () => (filterCat === 'All' ? emails : emails.filter((e) => e.category === filterCat)),
     [emails, filterCat],
   );
+
+  const handleScanInbox = async () => {
+    setSyncNote('');
+    if (!gmailReadAllowed) {
+      setSyncNote('Enable "Gmail Read / Triage" permission first — no emails are scanned without consent.');
+      return;
+    }
+    if (!gmailAccessToken || gmailAccessToken === 'demo-oauth-token') {
+      setSyncNote(
+        'Demo Mode active: connect a live Firebase + Google OAuth session to scan your real Gmail, or use "Paste & Triage Email" right now.',
+      );
+      return;
+    }
+    setSyncing(true);
+    try {
+      const recent = await fetchRecentJobEmailsClientSide(gmailAccessToken, 8);
+      const existingSubjects = new Set(emails.map((e) => e.subject.toLowerCase()));
+      let imported = 0;
+      for (const item of recent) {
+        if (existingSubjects.has(item.subject.toLowerCase())) continue;
+        const res = triageEmailLocally(item);
+        onAddEmail({
+          id: `em-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          from: item.from,
+          fromEmail: item.fromEmail,
+          subject: item.subject,
+          snippet: item.body.slice(0, 120),
+          body: item.body,
+          receivedAt: item.receivedAt,
+          category: res.category,
+          scamRisk: res.scamRisk,
+          scamReasons: res.scamReasons,
+          actionSummary: res.actionSummary,
+          isRead: false,
+          isDemo: false,
+        });
+        imported += 1;
+      }
+      setSyncNote(
+        imported > 0
+          ? `Scanned Gmail directly in browser — imported ${imported} new job email(s).`
+          : 'Scan complete — no new job emails found.',
+      );
+    } catch (err) {
+      setSyncNote(err instanceof Error ? err.message : 'Unable to scan Gmail right now.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleTriageSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +150,7 @@ export function InboxView({
       scamReasons: res.scamReasons,
       actionSummary: res.actionSummary,
       isRead: false,
+      isDemo: false,
     });
     setForm({ from: '', fromEmail: '', subject: '', body: '' });
     setComposeOpen(false);
@@ -85,42 +158,87 @@ export function InboxView({
 
   return (
     <div className="space-y-4">
-      {/* Gmail OAuth Connection Bar */}
-      <section className="card-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-600 dark:text-red-400">
-            <Mail className="h-5 w-5" aria-hidden="true" />
+      {/* Gmail OAuth Connection Bar (Gated by Default-OFF Consent) */}
+      <section className="card-surface space-y-3 rounded-2xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-600 dark:text-red-400">
+              <Mail className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-[var(--text-primary)]">
+                Gmail Triage &amp; IST/GST Interview Calendar
+              </h1>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {user.gmailConnected && gmailReadAllowed
+                  ? `Connected: ${user.gmailEmail || user.email} · Read-only client-side scan active`
+                  : 'Default-OFF Privacy: Gmail is NEVER scanned until you enable permission and connect.'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-base font-extrabold text-[var(--text-primary)]">
-              Gmail Triage &amp; IST Interview Calendar
-            </h1>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {user.gmailConnected
-                ? `Connected: ${user.gmailEmail || user.email} (scopes: gmail.readonly, gmail.compose)`
-                : 'Connect your Google account so every user triages their own inbox securely.'}
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {!user.gmailConnected && (
+
+          <div className="flex flex-wrap gap-2">
+            {!gmailReadAllowed ? (
+              <button
+                type="button"
+                onClick={onEnableGmailPermission}
+                className="touch-target inline-flex items-center gap-1 rounded-xl bg-[var(--brand)] px-3.5 py-2 text-xs font-bold text-white"
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Allow Gmail Read
+              </button>
+            ) : !user.gmailConnected ? (
+              <button
+                type="button"
+                onClick={() => void onConnectGmail()}
+                className="touch-target rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700"
+              >
+                Connect Gmail OAuth
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void handleScanInbox()}
+                className="touch-target inline-flex items-center gap-1 rounded-xl bg-[var(--brand)] px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                {syncing ? 'Scanning…' : 'Scan Gmail'}
+              </button>
+            )}
             <button
               type="button"
-              onClick={onConnectGmail}
-              className="touch-target rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700"
+              onClick={() => setComposeOpen(true)}
+              className="touch-target inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
             >
-              Connect Gmail OAuth
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Paste &amp; Triage Email
             </button>
-          )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+          <span>
+            Calendar Auto-Add: <strong>{calendarAutoAddAllowed ? 'ON' : 'OFF (Default)'}</strong> ·
+            1-Click <code>.ics</code> downloads (60m &amp; 15m reminders) always work without OAuth!
+          </span>
           <button
             type="button"
-            onClick={() => setComposeOpen(true)}
-            className="touch-target inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+            onClick={() => onNavigateTab('profile')}
+            className="font-bold text-[var(--brand)] hover:underline"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Paste &amp; Triage Email
+            Manage in Privacy Center →
           </button>
         </div>
+
+        {syncNote && (
+          <p
+            role="status"
+            className="rounded-xl bg-[var(--brand-soft)] px-3 py-2 text-xs font-semibold text-[var(--brand)]"
+          >
+            {syncNote}
+          </p>
+        )}
       </section>
 
       {/* Category Filter Pills */}
@@ -143,23 +261,35 @@ export function InboxView({
 
       {/* Triaged Email List */}
       <div className="space-y-3">
+        {visible.length === 0 && (
+          <div className="card-surface rounded-2xl p-6 text-center text-xs text-[var(--text-secondary)]">
+            No emails in this category yet. Use <strong>Paste &amp; Triage Email</strong> above or connect Gmail.
+          </div>
+        )}
         {visible.map((em) => {
-          const calUrl = em.interviewDateIso
+          const eventStartIso = em.interviewDateIso || em.deadlineIso;
+          const eventTitle = em.interviewDateIso
+            ? `Interview: ${em.company || em.from}`
+            : `Deadline: ${em.subject}`;
+          const richDetails = eventStartIso
+            ? buildRichCalendarDetails({
+                company: em.company || em.from,
+                role: em.subject,
+                startIso: eventStartIso,
+                meetingLink: em.meetingLink,
+                notes: em.actionSummary,
+              })
+            : '';
+
+          const calUrl = eventStartIso
             ? buildGoogleCalendarUrl({
-                title: `Interview: ${em.company || em.from}`,
-                startIso: em.interviewDateIso,
+                title: eventTitle,
+                startIso: eventStartIso,
                 durationMinutes: 30,
-                details: `${em.subject}\n${em.meetingLink ? `Meeting Link: ${em.meetingLink}\n` : ''}${em.actionSummary}`,
+                details: richDetails,
                 location: em.meetingLink || 'Online Video Call',
               })
-            : em.deadlineIso
-              ? buildGoogleCalendarUrl({
-                  title: `Deadline: ${em.subject}`,
-                  startIso: em.deadlineIso,
-                  durationMinutes: 30,
-                  details: `${em.actionSummary}\n${em.meetingLink || ''}`,
-                })
-              : null;
+            : null;
 
           return (
             <article
@@ -180,6 +310,7 @@ export function InboxView({
                   <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${badgeTone(em.category)}`}>
                     [{em.category}]
                   </span>
+                  {em.isDemo && <DemoBadge />}
                   {!em.isRead && (
                     <span className="h-2 w-2 rounded-full bg-[var(--brand)]" aria-label="Unread" />
                   )}
@@ -195,9 +326,12 @@ export function InboxView({
               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{em.body}</p>
 
               {em.interviewDateIso && (
-                <p className="rounded-xl bg-[var(--ok-soft)] px-3 py-2 text-xs font-bold text-[var(--ok-text)]">
-                  Interview Time (IST): {formatDateTimeIST(em.interviewDateIso)}
-                </p>
+                <div className="rounded-xl bg-[var(--ok-soft)] px-3 py-2 text-xs font-bold text-[var(--ok-text)] space-y-0.5">
+                  <p>Interview (IST): {formatDateTimeIST(em.interviewDateIso)}</p>
+                  <p className="text-[11px] font-semibold">
+                    Local Gulf Time (GST): {formatDateTimeGST(em.interviewDateIso)}
+                  </p>
+                </div>
               )}
 
               {em.scamReasons.length > 0 && (
@@ -221,17 +355,41 @@ export function InboxView({
                       href={em.meetingLink}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="touch-target inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
                     >
                       Open Link
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                   )}
+                  {eventStartIso && em.category !== 'SCAM ALERT' && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        downloadInterviewIcs({
+                          title: em.isDemo ? `[DEMO] ${eventTitle}` : eventTitle,
+                          company: em.company || em.from,
+                          role: em.subject,
+                          startIso: eventStartIso,
+                          durationMinutes: 30,
+                          location: em.meetingLink || 'Online Video Call',
+                          meetingLink: em.meetingLink,
+                          notes: em.actionSummary,
+                        });
+                      }}
+                      className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      .ics (60m/15m)
+                    </button>
+                  )}
                   {calUrl && em.category !== 'SCAM ALERT' && (
                     <a
                       href={calUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       className="touch-target inline-flex items-center gap-1.5 rounded-xl bg-[var(--brand)] px-3 py-1.5 text-xs font-bold text-white hover:bg-[var(--brand-hover)]"
                     >
                       <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />

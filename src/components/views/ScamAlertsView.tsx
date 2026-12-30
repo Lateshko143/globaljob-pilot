@@ -9,6 +9,7 @@ import {
 import { analyzeScamRisk, type ScamAnalysisResult } from '../../services/scamEngine';
 import { COUNTRY_VERIFICATION_REGISTRY } from '../../config/portals';
 import { getRiskLabel } from '../../services/i18nHints';
+import { DemoBadge } from '../DemoBadge';
 import type { JobListing, LangHintMode } from '../../types';
 
 interface ScamAlertsViewProps {
@@ -144,10 +145,13 @@ export function ScamAlertsView({ jobs, langHint }: ScamAlertsViewProps) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
-                    <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                    Risk {job.scamScore}/100 · Blocked
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                      Risk {job.scamScore}/100 · Blocked
+                    </span>
+                    {job.isDemo && <DemoBadge />}
+                  </div>
                   <h3 className="mt-1.5 text-sm font-extrabold text-[var(--text-primary)]">
                     {job.company}
                   </h3>

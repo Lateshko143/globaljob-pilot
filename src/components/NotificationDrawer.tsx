@@ -11,14 +11,19 @@ import {
   Video,
 } from 'lucide-react';
 import { Modal } from './Modal';
+import { DemoBadge } from './DemoBadge';
 import { formatDateTimeIST, formatRelativeDate } from '../services/gmailCalendarService';
-import type { ActivityEvent } from '../types';
+import type { ActivityEvent, TabId } from '../types';
+import type { RichAlertPayload } from '../services/permissionsService';
 
 interface NotificationDrawerProps {
   open: boolean;
   onClose: () => void;
   events: ActivityEvent[];
   onMarkAllRead: () => void;
+  notificationsAllowed: boolean;
+  onSendTestNotification: (payload: RichAlertPayload) => void;
+  onNavigateTab: (tab: TabId) => void;
 }
 
 const iconForType = (type: ActivityEvent['type']) => {
@@ -50,26 +55,62 @@ export function NotificationDrawer({
   onClose,
   events,
   onMarkAllRead,
+  notificationsAllowed,
+  onSendTestNotification,
+  onNavigateTab,
 }: NotificationDrawerProps) {
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="A-to-Z Notification Center"
-      subtitle="Every verified job, application, assessment, interview, rejection & blocked scam logged with IST timestamps."
+      subtitle="Sample entries are labeled DEMO. Live actions & alerts show without a DEMO tag."
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-[var(--text-secondary)]">
           {events.length} logged events · {events.filter((e) => !e.read).length} unread
         </span>
-        <button
-          type="button"
-          onClick={onMarkAllRead}
-          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)]"
-        >
-          <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Mark all read
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {notificationsAllowed ? (
+            <button
+              type="button"
+              onClick={() =>
+                onSendTestNotification({
+                  company: 'Sheraton Grand Hotel, Dubai',
+                  role: 'Public Area Attendant / Kitchen Steward',
+                  dateTimeIst: '03 Jan 2027, 12:00 PM IST (10:30 AM GST)',
+                  matchOrRisk: '93% Match · Low Scam Risk',
+                  nextAction: 'Tap to open Inbox & confirm Teams screening',
+                  targetTab: 'inbox',
+                  isDemo: true,
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--brand)] px-2.5 py-1.5 text-[11px] font-bold text-white"
+            >
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              Test Alert
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onNavigateTab('profile');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
+            >
+              Enable Alerts
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onMarkAllRead}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)]"
+          >
+            <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Mark all read
+          </button>
+        </div>
       </div>
 
       <ol className="space-y-2.5">
@@ -89,7 +130,10 @@ export function NotificationDrawer({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <p className="text-xs font-bold text-[var(--text-primary)]">{evt.title}</p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                    <span>{evt.title}</span>
+                    {evt.isDemo && <DemoBadge />}
+                  </p>
                   <span className="text-[10px] font-medium text-[var(--text-secondary)]">
                     {formatRelativeDate(evt.timestamp)}
                   </span>

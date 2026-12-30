@@ -13,7 +13,7 @@ import {
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
-import { addGmailScopes, auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
+import { addGoogleConnectScopes, auth, googleProvider, isFirebaseConfigured } from '../config/firebase';
 import { isAdminEmail, TRIAL_DURATION_DAYS } from '../config/billing';
 import {
   buildDemoTrialProfile,
@@ -29,8 +29,12 @@ interface AuthContextValue {
   loading: boolean;
   isDemoMode: boolean;
   gmailAccessToken: string | null;
+  calendarAccessToken: string | null;
+  calendarConnected: boolean;
   isAdmin: boolean;
   signInWithGoogle: (withGmailScopes?: boolean) => Promise<void>;
+  connectGoogleServices: (opts: { gmail?: boolean; calendar?: boolean }) => Promise<void>;
+  disconnectGoogleService: (service: 'gmail' | 'calendar') => void;
   switchDemoAccount: (mode: 'owner' | 'trial') => Promise<void>;
   signOut: () => Promise<void>;
   updateProfileLocal: (patch: Partial<UserProfile>) => Promise<void>;
@@ -44,6 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [gmailAccessToken, setGmailAccessToken] = useState<string | null>(null);
+  const [calendarAccessToken, setCalendarAccessToken] = useState<string | null>(null);
+  const [calendarConnected, setCalendarConnected] = useState<boolean>(false);
 
   const loadDemoAccount = useCallback(async (mode: 'owner' | 'trial') => {
     const uid = mode === 'owner' ? SEED_OWNER_UID : SEED_TRIAL_UID;
@@ -127,6 +133,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [user?.uid]);
 
+  const connectGoogleServices = useCallback(
+    async (opts: { gmail?: boolean; calendar?: boolean }) => {
+      if (!isFirebaseConfigured || !auth) {
+        if (opts.gmail) {
+          setGmailAccessToken('demo-oauth-token');
+          setUser((prev) =>
+            prev ? { ...prev, gmailConnected: true, gmailEmail: prev.email } : prev,
+          );
+        }
+        if (opts.calendar) {
+          setCalendarAccessToken('demo-calendar-token');
+          setCalendarConnected(true);
+        }
+        return;
+      }
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      addGoogleConnectScopes(provider, opts);
+      const result = await signInWithPopup(auth, provider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      if (cred?.accessToken) {
+        if (opts.gmail) {
+          setGmailAccessToken(cred.accessToken);
+          const updated = {
+            gmailConnected: true,
+            gmailEmail: result.user.email || undefined,
+            updatedAt: new Date().toISOString(),
+          };
+          setUser((prev) => (prev ? { ...prev, ...updated } : prev));
+          if (result.user.uid) {
+            const existing = await loadUserProfile(result.user.uid);
+            if (existing) await saveUserProfile({ ...existing, ...updated });
+          }
+        }
+        if (opts.calendar) {
+          setCalendarAccessToken(cred.accessToken);
+          setCalendarConnected(true);
+          try {
+            if (result.user.uid) {
+              localStorage.setItem(`globaljob_pilot_v2_cal_${result.user.uid}`, '1');
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    },
+    [],
+  );
+
+  const disconnectGoogleService = useCallback(
+    (service: 'gmail' | 'calendar') => {
+      if (service === 'gmail') {
+        setGmailAccessToken(null);
+        setUser((prev) => {
+          if (!prev) return prev;
+          const next = { ...prev, gmailConnected: false, updatedAt: new Date().toISOString() };
+          void saveUserProfile(next);
+          return next;
+        });
+      } else {
+        setCalendarAccessToken(null);
+        setCalendarConnected(false);
+        try {
+          if (user?.uid) localStorage.removeItem(`globaljob_pilot_v2_cal_${user.uid}`);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [user?.uid],
+  );
+
   const signInWithGoogle = useCallback(
     async (withGmailScopes = false) => {
       if (!isFirebaseConfigured || !auth) {
@@ -139,28 +218,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      const provider = withGmailScopes ? addGmailScopes(googleProvider) : googleProvider;
-      const result = await signInWithPopup(auth, provider);
-      const cred = GoogleAuthProvider.credentialFromResult(result);
-      if (cred?.accessToken && withGmailScopes) {
-        setGmailAccessToken(cred.accessToken);
-        const updated = {
-          gmailConnected: true,
-          gmailEmail: result.user.email || undefined,
-          updatedAt: new Date().toISOString(),
-        };
-        setUser((prev) => (prev ? { ...prev, ...updated } : prev));
-        if (result.user.uid) {
-          const existing = await loadUserProfile(result.user.uid);
-          if (existing) await saveUserProfile({ ...existing, ...updated });
-        }
+      if (withGmailScopes) {
+        await connectGoogleServices({ gmail: true });
+        return;
+      }
+      const result = await signInWithPopup(auth, googleProvider);
+      if (result.user.uid) {
+        const existing = await loadUserProfile(result.user.uid);
+        if (existing) setUser(existing);
       }
     },
-    [loadDemoAccount],
+    [loadDemoAccount, connectGoogleServices],
   );
 
   const switchDemoAccount = useCallback(
     async (mode: 'owner' | 'trial') => {
+      setGmailAccessToken(null);
+      setCalendarAccessToken(null);
+      setCalendarConnected(false);
       await loadDemoAccount(mode);
     },
     [loadDemoAccount],
@@ -168,6 +243,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     setGmailAccessToken(null);
+    setCalendarAccessToken(null);
+    setCalendarConnected(false);
     if (isFirebaseConfigured && auth) {
       await firebaseSignOut(auth);
       setUser(null);
@@ -202,13 +279,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isDemoMode: !isFirebaseConfigured,
       gmailAccessToken,
+      calendarAccessToken,
+      calendarConnected,
       isAdmin,
       signInWithGoogle,
+      connectGoogleServices,
+      disconnectGoogleService,
       switchDemoAccount,
       signOut,
       updateProfileLocal,
     }),
-    [user, loading, gmailAccessToken, isAdmin, signInWithGoogle, switchDemoAccount, signOut, updateProfileLocal],
+    [
+      user,
+      loading,
+      gmailAccessToken,
+      calendarAccessToken,
+      calendarConnected,
+      isAdmin,
+      signInWithGoogle,
+      connectGoogleServices,
+      disconnectGoogleService,
+      switchDemoAccount,
+      signOut,
+      updateProfileLocal,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

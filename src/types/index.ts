@@ -39,6 +39,7 @@ export type TabId =
   | 'scam'
   | 'inbox'
   | 'vault'
+  | 'guide'
   | 'profile'
   | 'admin';
 
@@ -173,6 +174,7 @@ export interface JobListing {
   requiresDegree?: boolean;
   easyApply?: boolean;
   isQuarantined?: boolean;
+  isDemo?: boolean;
 }
 
 export interface VaultDocument {
@@ -211,6 +213,7 @@ export interface EmailMessage {
   deadlineIso?: string;
   actionSummary: string;
   isRead: boolean;
+  isDemo?: boolean;
 }
 
 export interface ActivityEvent {
@@ -231,6 +234,7 @@ export interface ActivityEvent {
   detail: string;
   source: string;
   read: boolean;
+  isDemo?: boolean;
 }
 
 export interface PortalInfo {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   Bell,
+  BookOpen,
   Briefcase,
   Crown,
   Download,
@@ -88,6 +89,7 @@ export function Layout({
       badgeTone: 'teal',
     },
     { id: 'vault', label: 'Private Vault', short: 'Vault', icon: FileLock2 },
+    { id: 'guide', label: 'Guide & Plans', short: 'Guide', icon: BookOpen },
     { id: 'profile', label: 'Profile & Settings', short: 'Profile', icon: UserCircle },
     ...(isAdmin
       ? [
@@ -314,6 +316,19 @@ export function Layout({
             </div>
 
             <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                onClick={() => onTabChange('guide')}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                  activeTab === 'guide'
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                    : 'border-[var(--border-subtle)] text-[var(--text-primary)]'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                Guide
+              </button>
+
               <button
                 type="button"
                 onClick={() => onTabChange('vault')}

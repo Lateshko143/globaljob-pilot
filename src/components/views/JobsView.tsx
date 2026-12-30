@@ -155,6 +155,7 @@ export function JobsView({
         postedAgo: 'Just now',
         dedupKey: buildDedupKey(scanForm.company, scanForm.title),
         isQuarantined: analysis.scamRisk === 'High',
+        isDemo: false,
       };
       const result = onAddJob(newJob);
       if (result.duplicate) {

@@ -3,6 +3,7 @@ import { Clock, Download, ExternalLink } from 'lucide-react';
 import { formatAedAndInr, formatBenefitsSummary } from '../../services/currencyService';
 import { getFollowUpStatus } from '../../services/gmailCalendarService';
 import { getRiskLabel, getStatusLabel } from '../../services/i18nHints';
+import { DemoBadge } from '../DemoBadge';
 import type { JobListing, JobStatus, LangHintMode } from '../../types';
 
 interface TrackerViewProps {
@@ -98,7 +99,7 @@ export function TrackerView({
             A-to-Z Master Application Tracker
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            {filtered.length} rows · Horizontal swipe enabled on mobile · Tracks skip/reject reasons &amp; 7-day follow-ups.
+            {filtered.length} rows · Horizontal swipe enabled on mobile · Sample rows labeled DEMO.
           </p>
         </div>
         <button
@@ -164,7 +165,10 @@ export function TrackerView({
                   </td>
                   <td className="px-3 py-3 font-medium text-[var(--text-primary)]">{job.source}</td>
                   <td className="px-3 py-3">
-                    <div className="font-bold text-[var(--text-primary)]">{job.company}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 font-bold text-[var(--text-primary)]">
+                      <span>{job.company}</span>
+                      {job.isDemo && <DemoBadge />}
+                    </div>
                     <div
                       className={`text-[10px] font-semibold ${
                         job.companyVerification === 'Suspicious'

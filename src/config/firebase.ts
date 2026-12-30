@@ -39,4 +39,18 @@ export function addGmailScopes(provider: GoogleAuthProvider): GoogleAuthProvider
   return provider;
 }
 
+export function addCalendarScope(provider: GoogleAuthProvider): GoogleAuthProvider {
+  provider.addScope('https://www.googleapis.com/auth/calendar.events');
+  return provider;
+}
+
+export function addGoogleConnectScopes(
+  provider: GoogleAuthProvider,
+  opts: { gmail?: boolean; calendar?: boolean },
+): GoogleAuthProvider {
+  if (opts.gmail) addGmailScopes(provider);
+  if (opts.calendar) addCalendarScope(provider);
+  return provider;
+}
+
 export { app, auth, db, storage };

@@ -1,12 +1,31 @@
-import { CheckCircle2, Crown, Download, RefreshCcw, RefreshCw, Share, UserCheck } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Crown,
+  Download,
+  RefreshCcw,
+  RefreshCw,
+  Share,
+  UserCheck,
+} from 'lucide-react';
 import { getPlanDisplayName, getTrialDaysRemaining } from '../../config/billing';
 import { DualProfileBuilder } from '../DualProfileBuilder';
+import { PrivacyConnectPanel } from '../PrivacyConnectPanel';
 import type { PwaInstallState } from '../../services/pwaService';
+import type {
+  EmailDigestPrefs,
+  RichAlertPayload,
+  UserPermissions,
+} from '../../services/permissionsService';
 import type { ThemePreference } from '../../hooks/useTheme';
-import type { UserProfile } from '../../types';
+import type { JobListing, TabId, UserProfile } from '../../types';
 
 interface ProfileViewProps {
   user: UserProfile;
+  jobs: JobListing[];
+  unreadInboxCount: number;
+  quarantinedCount: number;
+  followUpDueCount: number;
   isDemoMode: boolean;
   themePreference: ThemePreference;
   onThemePreferenceChange: (p: ThemePreference) => void;
@@ -16,10 +35,25 @@ interface ProfileViewProps {
   onOpenBilling: () => void;
   onOpenAccount: () => void;
   onResetDemo: () => void;
+  onNavigateTab: (tab: TabId) => void;
+  permissions: UserPermissions;
+  onUpdatePermissions: (patch: Partial<UserPermissions>) => void;
+  onRevokeAllPermissions: () => void;
+  calendarConnected: boolean;
+  onConnectGoogle: (opts: { gmail?: boolean; calendar?: boolean }) => Promise<void>;
+  onDisconnectGoogle: (service: 'gmail' | 'calendar') => void;
+  emailDigestPrefs: EmailDigestPrefs;
+  onUpdateDigestPrefs: (patch: Partial<EmailDigestPrefs>) => void;
+  onSendTestNotification: (payload: RichAlertPayload) => void;
+  onDeleteLocalData: () => void;
 }
 
 export function ProfileView({
   user,
+  jobs,
+  unreadInboxCount,
+  quarantinedCount,
+  followUpDueCount,
   isDemoMode,
   themePreference,
   onThemePreferenceChange,
@@ -29,6 +63,17 @@ export function ProfileView({
   onOpenBilling,
   onOpenAccount,
   onResetDemo,
+  onNavigateTab,
+  permissions,
+  onUpdatePermissions,
+  onRevokeAllPermissions,
+  calendarConnected,
+  onConnectGoogle,
+  onDisconnectGoogle,
+  emailDigestPrefs,
+  onUpdateDigestPrefs,
+  onSendTestNotification,
+  onDeleteLocalData,
 }: ProfileViewProps) {
   return (
     <div className="space-y-5">
@@ -53,6 +98,14 @@ export function ProfileView({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => onNavigateTab('guide')}
+            className="touch-target inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+          >
+            <BookOpen className="h-4 w-4 text-[var(--brand)]" aria-hidden="true" />
+            Guide &amp; Plans
+          </button>
+          <button
+            type="button"
             onClick={onOpenBilling}
             className="touch-target rounded-xl bg-[var(--brand)] px-3.5 py-2 text-xs font-bold text-white"
           >
@@ -68,6 +121,28 @@ export function ProfileView({
           </button>
         </div>
       </section>
+
+      {/* Manual Permission & Privacy Center + Google Direct Connect Hub + Serverless Email Digest */}
+      <PrivacyConnectPanel
+        user={user}
+        jobs={jobs}
+        unreadInboxCount={unreadInboxCount}
+        quarantinedCount={quarantinedCount}
+        followUpDueCount={followUpDueCount}
+        isDemoMode={isDemoMode}
+        permissions={permissions}
+        onUpdatePermissions={onUpdatePermissions}
+        onRevokeAllPermissions={onRevokeAllPermissions}
+        gmailConnected={user.gmailConnected}
+        calendarConnected={calendarConnected}
+        onConnectGoogle={onConnectGoogle}
+        onDisconnectGoogle={onDisconnectGoogle}
+        emailDigestPrefs={emailDigestPrefs}
+        onUpdateDigestPrefs={onUpdateDigestPrefs}
+        onSendTestNotification={onSendTestNotification}
+        onDeleteLocalData={onDeleteLocalData}
+        onNavigateTab={onNavigateTab}
+      />
 
       {/* Dual Profile Setup: Auto-fill from CV OR Manual Selection */}
       <section className="card-surface rounded-2xl p-4 space-y-3">
@@ -140,7 +215,7 @@ export function ProfileView({
               About App &amp; Auto-Updates
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              GlobalJob Pilot v2.0.0 · Installable Progressive Web App (no Play Store or App Store needed).
+              GlobalJob Pilot v2.1.0 · Installable Progressive Web App (no Play Store or App Store needed).
             </p>
           </div>
 

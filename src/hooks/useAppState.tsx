@@ -28,6 +28,17 @@ import {
   submitPaymentProof,
 } from '../services/storageService';
 import { getFollowUpStatus } from '../services/gmailCalendarService';
+import {
+  DEFAULT_EMAIL_DIGEST_PREFS,
+  DEFAULT_PERMISSIONS,
+  deleteUserLocalAppData,
+  loadEmailDigestPrefs,
+  loadUserPermissions,
+  saveEmailDigestPrefs,
+  saveUserPermissions,
+  type EmailDigestPrefs,
+  type UserPermissions,
+} from '../services/permissionsService';
 import { useAuth } from './useAuth';
 import type {
   ActivityEvent,
@@ -42,6 +53,10 @@ import type {
   VaultDocument,
 } from '../types';
 
+const SEED_JOB_IDS = new Set(SEED_JOBS.map((j) => j.id));
+const SEED_EMAIL_IDS = new Set(SEED_EMAILS.map((e) => e.id));
+const SEED_EVENT_IDS = new Set(SEED_ACTIVITY_EVENTS.map((e) => e.id));
+
 interface AppStateContextValue {
   jobs: JobListing[];
   vaultDocs: VaultDocument[];
@@ -54,6 +69,11 @@ interface AppStateContextValue {
   setCurrency: (c: CurrencyMode) => void;
   langHint: LangHintMode;
   setLangHint: (l: LangHintMode) => void;
+  permissions: UserPermissions;
+  updatePermissions: (patch: Partial<UserPermissions>) => void;
+  revokeAllPermissions: () => void;
+  emailDigestPrefs: EmailDigestPrefs;
+  updateDigestPrefs: (patch: Partial<EmailDigestPrefs>) => void;
   unreadEventsCount: number;
   quarantinedCount: number;
   followUpDueCount: number;
@@ -71,6 +91,7 @@ interface AppStateContextValue {
   createPaymentSubmission: (sub: PaymentSubmission) => Promise<void>;
   adminReviewPayment: (submission: PaymentSubmission, decision: 'approved' | 'rejected', note?: string) => Promise<void>;
   resetDemoData: () => void;
+  deleteLocalData: () => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -88,19 +109,35 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [managedUsers, setManagedUsers] = useState<ManagedUserRecord[]>([]);
   const [currency, setCurrency] = useState<CurrencyMode>('INR');
   const [langHint, setLangHint] = useState<LangHintMode>('en');
+  const [permissions, setPermissions] = useState<UserPermissions>({ ...DEFAULT_PERMISSIONS });
+  const [emailDigestPrefs, setEmailDigestPrefs] = useState<EmailDigestPrefs>({
+    ...DEFAULT_EMAIL_DIGEST_PREFS,
+  });
 
   // Hydrate per-user state whenever authenticated user changes (strict tenant isolation)
   useEffect(() => {
     if (!user) return;
-    const loadedJobs = loadUserCollection<JobListing>(uid, 'jobs', SEED_JOBS);
+    const loadedJobs = loadUserCollection<JobListing>(uid, 'jobs', SEED_JOBS).map((j) =>
+      SEED_JOB_IDS.has(j.id) ? { ...j, isDemo: true } : j,
+    );
     const { unique } = deduplicateJobs(loadedJobs);
     setJobs(unique);
     setVaultDocs(loadUserCollection<VaultDocument>(uid, 'vault', SEED_VAULT_DOCS));
-    setEmails(loadUserCollection<EmailMessage>(uid, 'emails', SEED_EMAILS));
-    setEvents(loadUserCollection<ActivityEvent>(uid, 'events', SEED_ACTIVITY_EVENTS));
+    setEmails(
+      loadUserCollection<EmailMessage>(uid, 'emails', SEED_EMAILS).map((e) =>
+        SEED_EMAIL_IDS.has(e.id) ? { ...e, isDemo: true } : e,
+      ),
+    );
+    setEvents(
+      loadUserCollection<ActivityEvent>(uid, 'events', SEED_ACTIVITY_EVENTS).map((ev) =>
+        SEED_EVENT_IDS.has(ev.id) ? { ...ev, isDemo: true } : ev,
+      ),
+    );
     setUpdatesFeed(SEED_UPDATES_FEED);
     setPaymentSubmissions(loadPaymentSubmissions(SEED_PAYMENT_SUBMISSIONS));
     setManagedUsers(loadManagedUsers(SEED_MANAGED_USERS));
+    setPermissions(loadUserPermissions(uid));
+    setEmailDigestPrefs(loadEmailDigestPrefs(uid, user.email));
 
     // Try hydrating remote Firestore docs if configured
     void (async () => {
@@ -110,12 +147,42 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         fetchUserCollectionRemote<EmailMessage>(uid, 'emails'),
         fetchUserCollectionRemote<ActivityEvent>(uid, 'events'),
       ]);
-      if (rj?.length) setJobs(deduplicateJobs(rj).unique);
+      if (rj?.length) {
+        setJobs(
+          deduplicateJobs(rj.map((j) => (SEED_JOB_IDS.has(j.id) ? { ...j, isDemo: true } : j))).unique,
+        );
+      }
       if (rv?.length) setVaultDocs(rv);
-      if (re?.length) setEmails(re);
-      if (rev?.length) setEvents(rev);
+      if (re?.length) {
+        setEmails(re.map((e) => (SEED_EMAIL_IDS.has(e.id) ? { ...e, isDemo: true } : e)));
+      }
+      if (rev?.length) {
+        setEvents(rev.map((ev) => (SEED_EVENT_IDS.has(ev.id) ? { ...ev, isDemo: true } : ev)));
+      }
     })();
   }, [uid, user]);
+
+  const updatePermissions = useCallback(
+    (patch: Partial<UserPermissions>) => {
+      setPermissions((prev) => saveUserPermissions(uid, { ...prev, ...patch }));
+    },
+    [uid],
+  );
+
+  const revokeAllPermissions = useCallback(() => {
+    setPermissions(saveUserPermissions(uid, { ...DEFAULT_PERMISSIONS }));
+  }, [uid]);
+
+  const updateDigestPrefs = useCallback(
+    (patch: Partial<EmailDigestPrefs>) => {
+      setEmailDigestPrefs((prev) => {
+        const next = { ...prev, ...patch };
+        saveEmailDigestPrefs(uid, next);
+        return next;
+      });
+    },
+    [uid],
+  );
 
   const addEvent = useCallback(
     (event: Omit<ActivityEvent, 'id' | 'timestamp' | 'read'>) => {
@@ -123,6 +190,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const next: ActivityEvent[] = [
           {
             ...event,
+            isDemo: event.isDemo ?? false,
             id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             timestamp: new Date().toISOString(),
             read: false,
@@ -424,6 +492,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void saveUserCollection(uid, 'events', SEED_ACTIVITY_EVENTS);
   }, [uid]);
 
+  const deleteLocalData = useCallback(() => {
+    deleteUserLocalAppData(uid);
+    setJobs(SEED_JOBS);
+    setVaultDocs([]);
+    setEmails([]);
+    setEvents([]);
+    setPermissions({ ...DEFAULT_PERMISSIONS });
+    setEmailDigestPrefs({
+      ...DEFAULT_EMAIL_DIGEST_PREFS,
+      targetEmail: user?.email || '',
+    });
+  }, [uid, user?.email]);
+
   const unreadEventsCount = useMemo(() => events.filter((e) => !e.read).length, [events]);
   const quarantinedCount = useMemo(
     () => jobs.filter((j) => j.scamRisk === 'High' || j.isQuarantined).length,
@@ -452,6 +533,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setCurrency,
       langHint,
       setLangHint,
+      permissions,
+      updatePermissions,
+      revokeAllPermissions,
+      emailDigestPrefs,
+      updateDigestPrefs,
       unreadEventsCount,
       quarantinedCount,
       followUpDueCount,
@@ -469,6 +555,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       createPaymentSubmission,
       adminReviewPayment,
       resetDemoData,
+      deleteLocalData,
     }),
     [
       jobs,
@@ -480,6 +567,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       managedUsers,
       currency,
       langHint,
+      permissions,
+      updatePermissions,
+      revokeAllPermissions,
+      emailDigestPrefs,
+      updateDigestPrefs,
       unreadEventsCount,
       quarantinedCount,
       followUpDueCount,
@@ -497,6 +589,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       createPaymentSubmission,
       adminReviewPayment,
       resetDemoData,
+      deleteLocalData,
     ],
   );
 

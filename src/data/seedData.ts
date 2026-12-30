@@ -106,7 +106,7 @@ export function buildSeedOwnerProfile(): UserProfile {
       transport: true,
       food: true,
     },
-    gmailConnected: true,
+    gmailConnected: false,
     gmailEmail: 'lateshkohad143@gmail.com',
     onboardingComplete: true,
     createdAt: '2026-12-01T08:00:00.000Z',
@@ -210,6 +210,7 @@ export const SEED_JOBS: JobListing[] = [
     appliedDate: daysAgoIso(9),
     followUpDueDate: daysAgoIso(2),
     dedupKey: 'accor-fairmont-dubai-room-housekeeping-attendant',
+    isDemo: true,
     screeningHints: [
       {
         question: 'Do you have prior 4/5-star hotel housekeeping experience?',
@@ -261,6 +262,7 @@ export const SEED_JOBS: JobListing[] = [
     appliedDate: daysAgoIso(8),
     followUpDueDate: daysAgoIso(1),
     dedupKey: 'sheraton-grand-dubai-public-area-attendant-kitchen-steward',
+    isDemo: true,
     easyApply: false,
   },
   {
@@ -299,6 +301,7 @@ export const SEED_JOBS: JobListing[] = [
       'Inspect finished goods at packaging tables, detect minor surface defects, apply stickers/barcodes accurately, and pack export cartons. Visa, shared housing, and company bus provided. No degree needed; steady hands and keen eye required.',
     postedAgo: '14h ago',
     dedupKey: 'swiss-connect-solutions-visual-quality-checker',
+    isDemo: true,
     easyApply: true,
   },
   {
@@ -334,6 +337,7 @@ export const SEED_JOBS: JobListing[] = [
       'Handle incoming cartons, sticker/barcode labeling, picking/packing orders, and loading assistance. Overseas Indian candidates welcome with valid passport.',
     postedAgo: '6h ago',
     dedupKey: 'unity-star-warehouse-assistant-dubai',
+    isDemo: true,
     easyApply: true,
   },
   {
@@ -372,6 +376,7 @@ export const SEED_JOBS: JobListing[] = [
       'Maintain corporate office cleanliness, serve tea/coffee to staff and guests, manage pantry inventory. Standard 9-hour shift, 1 day off weekly.',
     postedAgo: '3d ago',
     dedupKey: 'kazem-azadi-office-cleaner-pantry',
+    isDemo: true,
     easyApply: false,
   },
   {
@@ -407,6 +412,7 @@ export const SEED_JOBS: JobListing[] = [
       'Sort, press, fold, and inspect hotel linens and guest garments with attention to fabric quality and hygiene. Complete relocation package provided by Hilton.',
     postedAgo: '3h ago',
     dedupKey: 'hilton-dubai-palm-laundry-attendant',
+    isDemo: true,
     easyApply: false,
   },
   {
@@ -446,6 +452,7 @@ export const SEED_JOBS: JobListing[] = [
       'Urgent hiring! Send passport front/back copy and pay ₹12,500 refundable medical/file registration charge today to confirm Dubai visa immediately. Contact info@alenjazgroup.co.',
     postedAgo: '2d ago',
     dedupKey: 'al-enjaz-group-info-alenjazgroup-co-scam',
+    isDemo: true,
     isQuarantined: true,
   },
   {
@@ -484,6 +491,7 @@ export const SEED_JOBS: JobListing[] = [
       'AI poster promising ADNOC Cruise jobs with AED 5,500 salary, free food, and instant visa. Message personal WhatsApp with Passport & Aadhaar card for fast selection.',
     postedAgo: '1d ago',
     dedupKey: 'adnoc-cruise-fake-whatsapp-scam',
+    isDemo: true,
     isQuarantined: true,
   },
   {
@@ -520,6 +528,7 @@ export const SEED_JOBS: JobListing[] = [
       'Click 5 ads to unlock direct WhatsApp number for Dubai Airport Helper hiring with free visa and high salary.',
     postedAgo: '4d ago',
     dedupKey: 'searcheureka-com-dubai-airport-helper',
+    isDemo: true,
     isQuarantined: true,
   },
   {
@@ -551,6 +560,7 @@ export const SEED_JOBS: JobListing[] = [
       'Only candidates currently inside UAE on visit visa or cancelled visa can attend walk-in tomorrow. No accommodation provided.',
     postedAgo: '2d ago',
     dedupKey: 'al-barsha-catering-kitchen-helper-inside-uae',
+    isDemo: true,
     easyApply: false,
   },
   {
@@ -583,6 +593,7 @@ export const SEED_JOBS: JobListing[] = [
       'Aggressive cold calling and property marketing role. Commission-only earnings below basic living threshold.',
     postedAgo: '1d ago',
     dedupKey: 'peakline-realty-telesales-cold-calling',
+    isDemo: true,
     easyApply: true,
   },
 ];
@@ -606,6 +617,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     meetingLink: 'https://app.assessfirst.com/',
     actionSummary: 'Complete free AssessFirst check before deadline (7:30 PM IST).',
     isRead: false,
+    isDemo: true,
   },
   {
     id: 'em-interview',
@@ -625,6 +637,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     meetingLink: 'https://teams.microsoft.com/l/meetup-join/sheraton-dubai-demo',
     actionSummary: 'Join Teams screening on Jan 3 at 12:00 PM IST — tap to add to Google Calendar.',
     isRead: false,
+    isDemo: true,
   },
   {
     id: 'em-talentpool',
@@ -641,6 +654,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     relatedJobId: 'job-accor-fairmont',
     actionSummary: 'Active in Talent Pool — no action required unless HR messages.',
     isRead: true,
+    isDemo: true,
   },
   {
     id: 'em-scam-enjaz',
@@ -662,6 +676,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     relatedJobId: 'job-al-enjaz-scam',
     actionSummary: 'QUARANTINED — Do NOT reply, click links, pay money, or send Passport.',
     isRead: false,
+    isDemo: true,
   },
   {
     id: 'em-rejected',
@@ -678,6 +693,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     company: 'GulfTalent Listing',
     actionSummary: 'Logged reason: Degree + Inside UAE required. Filtered similar future roles.',
     isRead: true,
+    isDemo: true,
   },
   {
     id: 'em-digest-thalo',
@@ -693,6 +709,7 @@ export const SEED_EMAILS: EmailMessage[] = [
     company: 'Thalo.in Digest',
     actionSummary: '3 verified jobs imported & deduplicated; 1 blog link quarantined.',
     isRead: true,
+    isDemo: true,
   },
 ];
 
@@ -805,6 +822,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: 'Teams video screening set for Jan 3, 2027 · 12:00 PM IST.',
     source: 'Gmail Triage',
     read: false,
+    isDemo: true,
   },
   {
     id: 'evt-2',
@@ -814,6 +832,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: '87% Match · Low Scam Risk (3/100) · Visa + Accomm + Transport + Food.',
     source: 'Hilton Careers',
     read: false,
+    isDemo: true,
   },
   {
     id: 'evt-3',
@@ -823,6 +842,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: 'Complete free personality assessment before Jan 2, 7:30 PM IST.',
     source: 'Gmail Triage',
     read: false,
+    isDemo: true,
   },
   {
     id: 'evt-4',
@@ -832,6 +852,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: 'Fake AI poster + personal WhatsApp number detected (98/100).',
     source: 'Anti-Scam Shield',
     read: true,
+    isDemo: true,
   },
   {
     id: 'evt-5',
@@ -841,6 +862,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: 'info@alenjazgroup.co asked for ₹12,500 fee & Passport copy.',
     source: 'Anti-Scam Shield',
     read: true,
+    isDemo: true,
   },
   {
     id: 'evt-6',
@@ -850,6 +872,7 @@ export const SEED_ACTIVITY_EVENTS: ActivityEvent[] = [
     detail: '7-day follow-up reminder triggered automatically.',
     source: 'Assisted Apply',
     read: true,
+    isDemo: true,
   },
 ];
 

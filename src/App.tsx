@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Bell, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { AppStateProvider, useAppState } from './hooks/useAppState';
 import { useTheme } from './hooks/useTheme';
@@ -7,6 +8,7 @@ import { ApplyKitModal } from './components/ApplyKitModal';
 import { BillingModal } from './components/BillingModal';
 import { NotificationDrawer } from './components/NotificationDrawer';
 import { OnboardingModal } from './components/OnboardingModal';
+import { DemoBadge } from './components/DemoBadge';
 import { InstallAppBanner, IosInstallGuideModal } from './components/InstallAppBanner';
 import { DashboardView } from './components/views/DashboardView';
 import { JobsView } from './components/views/JobsView';
@@ -14,8 +16,13 @@ import { TrackerView } from './components/views/TrackerView';
 import { ScamAlertsView } from './components/views/ScamAlertsView';
 import { InboxView } from './components/views/InboxView';
 import { VaultView } from './components/views/VaultView';
+import { GuideView } from './components/views/GuideView';
 import { ProfileView } from './components/views/ProfileView';
 import { AdminView } from './components/views/AdminView';
+import {
+  dispatchRichBrowserNotification,
+  type RichAlertPayload,
+} from './services/permissionsService';
 import {
   getPwaInstallState,
   initPwaListener,
@@ -26,8 +33,19 @@ import {
 import type { JobListing, TabId } from './types';
 
 function GlobalJobPilotApp() {
-  const { user, loading, isAdmin, isDemoMode, signInWithGoogle, switchDemoAccount, updateProfileLocal } =
-    useAuth();
+  const {
+    user,
+    loading,
+    isAdmin,
+    isDemoMode,
+    gmailAccessToken,
+    calendarConnected,
+    signInWithGoogle,
+    connectGoogleServices,
+    disconnectGoogleService,
+    switchDemoAccount,
+    updateProfileLocal,
+  } = useAuth();
   const {
     jobs,
     vaultDocs,
@@ -40,6 +58,11 @@ function GlobalJobPilotApp() {
     setCurrency,
     langHint,
     setLangHint,
+    permissions,
+    updatePermissions,
+    revokeAllPermissions,
+    emailDigestPrefs,
+    updateDigestPrefs,
     unreadEventsCount,
     quarantinedCount,
     followUpDueCount,
@@ -52,10 +75,12 @@ function GlobalJobPilotApp() {
     approveDocForJob,
     addEmail,
     markEmailRead,
+    addEvent,
     markAllEventsRead,
     createPaymentSubmission,
     adminReviewPayment,
     resetDemoData,
+    deleteLocalData,
   } = useAppState();
   const { preference, resolvedTheme, setPreference, toggleTheme } = useTheme();
 
@@ -64,6 +89,7 @@ function GlobalJobPilotApp() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [richAlertToast, setRichAlertToast] = useState<RichAlertPayload | null>(null);
   const [pwaState, setPwaState] = useState<PwaInstallState>(() => getPwaInstallState());
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [installBannerDismissed, setInstallBannerDismissed] = useState(() => {
@@ -98,6 +124,21 @@ function GlobalJobPilotApp() {
       // ignore
     }
   }, []);
+
+  const handleSendTestNotification = useCallback(
+    (payload: RichAlertPayload) => {
+      dispatchRichBrowserNotification(payload, (tab) => setActiveTab(tab));
+      setRichAlertToast(payload);
+      addEvent({
+        type: 'interview',
+        title: `${payload.company} — ${payload.role}`,
+        detail: `${payload.dateTimeIst} · ${payload.matchOrRisk} · ${payload.nextAction}`,
+        source: 'Test Notification',
+        isDemo: payload.isDemo ?? true,
+      });
+    },
+    [addEvent],
+  );
 
   // Guard Admin tab if user switches away from owner account
   useEffect(() => {
@@ -134,7 +175,7 @@ function GlobalJobPilotApp() {
           </div>
           <button
             type="button"
-            onClick={() => signInWithGoogle(true)}
+            onClick={() => signInWithGoogle(false)}
             className="touch-target w-full rounded-xl bg-[var(--brand)] px-4 py-3 text-sm font-bold text-white hover:bg-[var(--brand-hover)]"
           >
             Continue with Google OAuth
@@ -168,6 +209,49 @@ function GlobalJobPilotApp() {
       onOpenBilling={() => setBillingOpen(true)}
       onOpenAccount={() => setAccountOpen(true)}
     >
+      {/* Clickable Rich Notification Bar Banner (works on mobile even when OS popups are silenced) */}
+      {richAlertToast && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-emerald-500/45 bg-[var(--surface-card)] p-3.5 shadow-lg"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab(richAlertToast.targetTab);
+              setRichAlertToast(null);
+            }}
+            className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+          >
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <Bell className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 text-xs">
+              <p className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--text-primary)]">
+                <span>
+                  {richAlertToast.company} — {richAlertToast.role}
+                </span>
+                {richAlertToast.isDemo && <DemoBadge />}
+              </p>
+              <p className="mt-0.5 text-[11px] font-semibold text-[var(--brand)]">
+                {richAlertToast.dateTimeIst} · {richAlertToast.matchOrRisk}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                Next: {richAlertToast.nextAction}
+              </p>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss notification preview"
+            onClick={() => setRichAlertToast(null)}
+            className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {activeTab === 'dashboard' && (
         <>
           <InstallAppBanner
@@ -219,9 +303,17 @@ function GlobalJobPilotApp() {
         <InboxView
           user={user}
           emails={emails}
-          onConnectGmail={() => signInWithGoogle(true)}
+          gmailReadAllowed={permissions.gmailRead}
+          calendarAutoAddAllowed={permissions.calendarAutoAdd}
+          gmailAccessToken={gmailAccessToken}
+          onEnableGmailPermission={() => updatePermissions({ gmailRead: true })}
+          onConnectGmail={async () => {
+            updatePermissions({ gmailRead: true });
+            await connectGoogleServices({ gmail: true });
+          }}
           onAddEmail={addEmail}
           onMarkRead={markEmailRead}
+          onNavigateTab={setActiveTab}
         />
       )}
 
@@ -235,9 +327,22 @@ function GlobalJobPilotApp() {
         />
       )}
 
+      {activeTab === 'guide' && (
+        <GuideView
+          langHint={langHint}
+          onLangHintChange={setLangHint}
+          onTabChange={setActiveTab}
+          onOpenBilling={() => setBillingOpen(true)}
+        />
+      )}
+
       {activeTab === 'profile' && (
         <ProfileView
           user={user}
+          jobs={jobs}
+          unreadInboxCount={unreadInboxCount}
+          quarantinedCount={quarantinedCount}
+          followUpDueCount={followUpDueCount}
           isDemoMode={isDemoMode}
           themePreference={preference}
           onThemePreferenceChange={setPreference}
@@ -247,6 +352,21 @@ function GlobalJobPilotApp() {
           onOpenBilling={() => setBillingOpen(true)}
           onOpenAccount={() => setAccountOpen(true)}
           onResetDemo={resetDemoData}
+          onNavigateTab={setActiveTab}
+          permissions={permissions}
+          onUpdatePermissions={updatePermissions}
+          onRevokeAllPermissions={revokeAllPermissions}
+          calendarConnected={calendarConnected}
+          onConnectGoogle={connectGoogleServices}
+          onDisconnectGoogle={disconnectGoogleService}
+          emailDigestPrefs={emailDigestPrefs}
+          onUpdateDigestPrefs={updateDigestPrefs}
+          onSendTestNotification={handleSendTestNotification}
+          onDeleteLocalData={() => {
+            disconnectGoogleService('gmail');
+            disconnectGoogleService('calendar');
+            deleteLocalData();
+          }}
         />
       )}
 
@@ -262,6 +382,8 @@ function GlobalJobPilotApp() {
         job={applyJob}
         profile={user}
         vaultDocs={vaultDocs}
+        vaultAttachAllowed={permissions.vaultAttach}
+        onEnableVaultAttach={() => updatePermissions({ vaultAttach: true })}
         onClose={() => setApplyJob(null)}
         onUpdateStatus={updateJobStatus}
         onApproveDoc={approveDocForJob}
@@ -272,6 +394,9 @@ function GlobalJobPilotApp() {
         onClose={() => setNotifOpen(false)}
         events={events}
         onMarkAllRead={markAllEventsRead}
+        notificationsAllowed={permissions.notifications}
+        onSendTestNotification={handleSendTestNotification}
+        onNavigateTab={setActiveTab}
       />
 
       <BillingModal
