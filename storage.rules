@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// Strict per-user Firebase Storage rules for Private Documents Vault (Zero Auto-Leak).
+// Only the authenticated owner can read, upload, or delete their own vault files.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{userId}/vault/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/(png|jpeg|webp)|application/vnd\\.openxmlformats-officedocument\\.wordprocessingml\\.document|application/msword');
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

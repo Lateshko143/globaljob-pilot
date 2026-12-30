@@ -1,0 +1,693 @@
+rules_version = '2';
+
+// ===============================================================
+// GulfJob Pilot — Cloud Firestore Security Rules (Prototype)
+// ===============================================================
+//
+// SECURITY INVARIANTS:
+//   1. Default deny on all unmatched paths (`/{document=**}`).
+//   2. Strictly isolated per-user data: zero cross-user reads or lists
+//      on `/users/{userId}` or any subcollection underneath it.
+//   3. Trusted authority source: admin access derives ONLY from the
+//      verified Firebase Auth token email (`lateshkohad143@gmail.com`
+//      with `email_verified == true`), never from client-supplied data.
+//   4. Validator Function Pattern: every `create` and `update` rule
+//      validates the full post-write document schema, types, enums,
+//      and size/range bounds to prevent Update Bypasses and DoS bloat.
+//   5. Privilege & billing integrity: regular users cannot self-grant
+//      paid plans or admin roles, cannot modify billing/identity fields,
+//      cannot pre-approve payment submissions, and cannot delete audit
+//      or account records from the client.
+//   6. Note on ISO date strings: because the app models timestamps as
+//      ISO 8601 strings (and optionally Firestore `timestamp` values),
+//      string regex checks validate FORMAT only, not calendar validity
+//      or exact offset relative to `request.time`. Prefer Firestore
+//      `timestamp` / server timestamps (e.g. `FieldValue.serverTimestamp()`)
+//      or a trusted backend/Cloud Function for strict trial-expiry and
+//      payment-verification enforcement in production.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (must match Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == userId, 1..128 chars)
+//   - email: string (required, immutable, valid email, == auth token email on create, <= 254 chars)
+//   - fullName: string (required, 1..120 chars)
+//   - role: 'admin' | 'user' (required, immutable; 'admin' only on verified admin bootstrap)
+//   - plan: 'trial' | 'basic' | 'pro' | 'saver_3m' | 'lifetime_pro' | 'expired'
+//           (required; non-admin create must be 'trial'; admin create 'lifetime_pro';
+//            immutable for owners; admin may update plan/planExpiresAt/updatedAt)
+//   - trialEndsAt: timestamp (non-admin create MUST be Firestore timestamp within
+//                  (request.time, request.time + 15d]; admin lifetime_pro exempt;
+//                  immutable for owners)
+//   - planExpiresAt: timestamp | ISO 8601 string (optional; disallowed on non-admin create;
+//                    immutable for owners)
+//   - createdAt: timestamp | ISO 8601 string (required, immutable)
+//   - updatedAt: timestamp | ISO 8601 string (required)
+//   - phone: string (optional, 0..40 chars)
+//   - photoURL: string (optional, empty or http(s) URL, <= 2048 chars)
+//   - sourceCountry, sourceCity, targetCountry, targetCity: string (optional, 0..100 chars)
+//   - applyingFromOutside: bool (optional)
+//   - educationDisplay: string (optional, 0..160 chars)
+//   - experience: list (optional, <= 30 items)
+//   - skills: list (optional, <= 100 items)
+//   - licenses: list (optional, <= 30 items)
+//   - languages: list (optional, <= 20 items)
+//   - noticePeriod: string (optional, 0..100 chars)
+//   - priorityRoles: map { p1?: list<=30, p2?: list<=30, p3?: list<=30 } (optional)
+//   - excludedKeywords: list (optional, <= 100 items)
+//   - minSalaryAed: number (optional, 0..1000000)
+//   - requiredBenefits: map { visa: bool, accommodation: bool, transport: bool, food: bool } (optional)
+//   - gmailConnected: bool (optional)
+//   - gmailEmail: string (optional, empty or valid email, <= 254 chars)
+//   - onboardingComplete: bool (optional)
+//
+// Subcollection: users/{userId}/jobs/{jobId}
+//   Strict owner-only read/write/delete (zero cross-user access, including admin).
+//   Required: id (== jobId), dateFound (YYYY-MM-DD), source, portalId, company,
+//             companyVerification, title, sector, location, benefits,
+//             outsideCountryEligible, scamRisk, scamScore (0..100), scamReasons,
+//             matchScore (0..100), matchReasons, status, reasonOrNextStep,
+//             applyUrl, description, postedAgo, dedupKey
+//   Optional: emigrateRegistered, mohreRegistered, salaryAedMin, salaryAedMax,
+//             salaryNote, skipOrRejectReason, recruiterEmail, recruiterWhatsapp,
+//             contactDomain, appliedDate, followUpDueDate, screeningHints,
+//             requiredExperienceYears, requiresDegree, easyApply, isQuarantined
+//   Immutable on update: id, dedupKey
+//
+// Subcollection: users/{userId}/vault/{docId}
+//   Metadata only (binaries live in Firebase Storage `users/{userId}/vault/{fileName}`).
+//   Strict owner-only read/write/delete (zero cross-user access, including admin).
+//   Required: id (== docId), name, type, sizeBytes (1..10MB), mimeType,
+//             uploadedAt, explicitApprovals (list <= 200)
+//   Optional: storagePath (strictly scoped to users/{userId}/vault/{fileName},
+//             filename matches ^[a-zA-Z0-9._-]+$ with no '..'),
+//             localPreviewUrl (http(s) URL <= 2048), notes (0..2000)
+//   Immutable on update: id, uploadedAt, and storagePath once set (cannot be deleted or changed)
+//
+// Subcollection: users/{userId}/emails/{emailId}
+//   Gmail triage records. Strict owner-only read/write/delete.
+//   Required: id (== emailId), from, fromEmail, subject, snippet, body,
+//             receivedAt, category, scamRisk, scamReasons, actionSummary, isRead
+//   Optional: company, relatedJobId, interviewDateIso, meetingLink, deadlineIso
+//   Immutable on update: id, receivedAt
+//
+// Subcollection: users/{userId}/events/{eventId}
+//   A-to-Z notification & activity timeline. Strict owner-only read/write/delete.
+//   Required: id (== eventId), timestamp, type, title, detail, source, read
+//   Immutable on update: id, timestamp, type
+//
+// Collection: paymentSubmissions
+// Document ID: {submissionId}
+//   Create: verified-email authenticated user for self only, id == submissionId (required),
+//           status == 'pending', exact planId->price mapping (basic 149/2.99, pro 299/5.25,
+//           saver_3m 749/11.99), reviewedAt, reviewerEmail & note disallowed.
+//           Paytm UPI requires 12-digit UTR.
+//   Read (get, list): owner (`resource.data.userId == request.auth.uid`) or verified admin.
+//   Update: verified admin ONLY. May only transition status 'pending' -> 'approved' | 'rejected'
+//           and set reviewedAt, reviewerEmail (== admin email), and optional note.
+//   Delete: denied for all clients (immutable audit trail).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------------
+    // Core Auth & Identity Helpers
+    // ---------------------------------------------------------------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verified platform admin derived strictly from Auth token claims.
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') == 'lateshkohad143@gmail.com';
+    }
+
+    function hasTokenEmail() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').size() > 0;
+    }
+
+    // ---------------------------------------------------------------
+    // Schema, Type, Format & Bound Helpers
+    // ---------------------------------------------------------------
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidOptionalNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) || isValidNumberRange(data[field], minVal, maxVal);
+    }
+
+    function isValidListSize(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidOptionalListSize(data, field, maxSize) {
+      return !(field in data) || isValidListSize(data[field], maxSize);
+    }
+
+    function isValidEmail(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 254
+        && val.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalEmailOrEmpty(data, field) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() == 0)
+        || isValidEmail(data[field]);
+    }
+
+    // Strict http(s) URL requiring a non-empty host (blocks javascript:, data:, http://, etc.)
+    function isValidHttpUrl(val, maxLen) {
+      return val is string
+        && val.size() >= 8
+        && val.size() <= maxLen
+        && val.matches('^https?://[^\\s/]+.*');
+    }
+
+    function isValidOptionalHttpUrlOrEmpty(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() == 0)
+        || isValidHttpUrl(data[field], maxLen);
+    }
+
+    // Safe job apply URL: allows https://, http://, or mailto: (for quarantined scam records)
+    function isValidSafeApplyUrl(val, maxLen) {
+      return val is string
+        && val.size() >= 6
+        && val.size() <= maxLen
+        && val.matches('^(https?://[^\\s/]+.*|mailto:[^\\s]+@[^\\s]+)$');
+    }
+
+    // ISO 8601 datetime with UTC 'Z' or numeric offset like '+04:00'
+    // NOTE: Regex checks format only, not calendar validity (e.g. Feb 31).
+    function isValidIsoDateString(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 40
+        && val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$');
+    }
+
+    function isValidYyyyMmDd(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidDateOrTimestamp(val) {
+      return val is timestamp || isValidIsoDateString(val);
+    }
+
+    function isValidOptionalDateOrTimestamp(data, field) {
+      return !(field in data) || isValidDateOrTimestamp(data[field]);
+    }
+
+    // Initial trial expiry check on non-admin user creation:
+    // Strictly requires a Firestore timestamp within (request.time, request.time + 15 days].
+    // Verified admin lifetime_pro creation is exempt via the isAdmin() branch.
+    function isValidInitialTrialEnd(val) {
+      return val is timestamp
+        && val > request.time
+        && val <= request.time + duration.value(15, 'd');
+    }
+
+    function isBoolOrUnknown(val) {
+      return val is bool || val == 'unknown';
+    }
+
+    function isValidBenefits(b) {
+      return b is map
+        && b.keys().hasAll(['visa', 'accommodation', 'transport', 'food'])
+        && b.keys().hasOnly(['visa', 'accommodation', 'transport', 'food'])
+        && isBoolOrUnknown(b.visa)
+        && isBoolOrUnknown(b.accommodation)
+        && isBoolOrUnknown(b.transport)
+        && isBoolOrUnknown(b.food);
+    }
+
+    function isValidRequiredBenefits(rb) {
+      return rb is map
+        && rb.keys().hasOnly(['visa', 'accommodation', 'transport', 'food'])
+        && (!('visa' in rb) || rb.visa is bool)
+        && (!('accommodation' in rb) || rb.accommodation is bool)
+        && (!('transport' in rb) || rb.transport is bool)
+        && (!('food' in rb) || rb.food is bool);
+    }
+
+    function isValidPriorityRoles(pr) {
+      return pr is map
+        && pr.keys().hasOnly(['p1', 'p2', 'p3'])
+        && isValidOptionalListSize(pr, 'p1', 30)
+        && isValidOptionalListSize(pr, 'p2', 30)
+        && isValidOptionalListSize(pr, 'p3', 30);
+    }
+
+    // Strictly scope vault storagePath to users/{userId}/vault/{singleFileName} (no traversal).
+    function isValidVaultStoragePath(path, userId) {
+      return path is string
+        && path.size() >= 10
+        && path.size() <= 300
+        && path.split('/').size() == 4
+        && path.split('/')[0] == 'users'
+        && path.split('/')[1] == userId
+        && path.split('/')[2] == 'vault'
+        && path.split('/')[3].size() >= 1
+        && path.split('/')[3].size() <= 200
+        && path.split('/')[3].matches('^[a-zA-Z0-9._-]+$')
+        && !path.split('/')[3].matches('.*\\.\\..*');
+    }
+
+    function isValidDocId(docId) {
+      return docId is string && docId.size() >= 1 && docId.size() <= 128;
+    }
+
+    // ---------------------------------------------------------------
+    // Domain Validators (Used in BOTH create and update rules)
+    // ---------------------------------------------------------------
+
+    function isValidUser(data, userId) {
+      let allowedKeys = [
+        'uid', 'fullName', 'email', 'phone', 'photoURL',
+        'role', 'plan', 'trialEndsAt', 'planExpiresAt',
+        'sourceCountry', 'sourceCity', 'targetCountry', 'targetCity',
+        'applyingFromOutside', 'educationDisplay',
+        'experience', 'skills', 'licenses', 'languages', 'noticePeriod',
+        'priorityRoles', 'excludedKeywords', 'minSalaryAed',
+        'requiredBenefits', 'gmailConnected', 'gmailEmail',
+        'onboardingComplete', 'createdAt', 'updatedAt'
+      ];
+      let requiredKeys = [
+        'uid', 'email', 'fullName', 'role', 'plan',
+        'trialEndsAt', 'createdAt', 'updatedAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, requiredKeys)
+        && data.uid is string && data.uid == userId && isValidDocId(data.uid)
+        && isValidEmail(data.email)
+        && isValidString(data.fullName, 1, 120)
+        && data.role in ['admin', 'user']
+        && data.plan in ['trial', 'basic', 'pro', 'saver_3m', 'lifetime_pro', 'expired']
+        && isValidDateOrTimestamp(data.trialEndsAt)
+        && isValidOptionalDateOrTimestamp(data, 'planExpiresAt')
+        && isValidDateOrTimestamp(data.createdAt)
+        && isValidDateOrTimestamp(data.updatedAt)
+        && isValidOptionalString(data, 'phone', 0, 40)
+        && isValidOptionalHttpUrlOrEmpty(data, 'photoURL', 2048)
+        && isValidOptionalString(data, 'sourceCountry', 0, 100)
+        && isValidOptionalString(data, 'sourceCity', 0, 100)
+        && isValidOptionalString(data, 'targetCountry', 0, 100)
+        && isValidOptionalString(data, 'targetCity', 0, 100)
+        && isValidOptionalBool(data, 'applyingFromOutside')
+        && isValidOptionalString(data, 'educationDisplay', 0, 160)
+        && isValidOptionalListSize(data, 'experience', 30)
+        && isValidOptionalListSize(data, 'skills', 100)
+        && isValidOptionalListSize(data, 'licenses', 30)
+        && isValidOptionalListSize(data, 'languages', 20)
+        && isValidOptionalString(data, 'noticePeriod', 0, 100)
+        && (!('priorityRoles' in data) || isValidPriorityRoles(data.priorityRoles))
+        && isValidOptionalListSize(data, 'excludedKeywords', 100)
+        && isValidOptionalNumberRange(data, 'minSalaryAed', 0, 1000000)
+        && (!('requiredBenefits' in data) || isValidRequiredBenefits(data.requiredBenefits))
+        && isValidOptionalBool(data, 'gmailConnected')
+        && isValidOptionalEmailOrEmpty(data, 'gmailEmail')
+        && isValidOptionalBool(data, 'onboardingComplete');
+    }
+
+    function isValidJob(data, jobId) {
+      let allowedKeys = [
+        'id', 'dateFound', 'source', 'portalId', 'company', 'companyVerification',
+        'emigrateRegistered', 'mohreRegistered', 'title', 'sector', 'location',
+        'salaryAedMin', 'salaryAedMax', 'salaryNote', 'benefits',
+        'outsideCountryEligible', 'scamRisk', 'scamScore', 'scamReasons',
+        'matchScore', 'matchReasons', 'status', 'reasonOrNextStep',
+        'skipOrRejectReason', 'applyUrl', 'recruiterEmail', 'recruiterWhatsapp',
+        'contactDomain', 'description', 'postedAgo', 'appliedDate',
+        'followUpDueDate', 'dedupKey', 'screeningHints',
+        'requiredExperienceYears', 'requiresDegree', 'easyApply', 'isQuarantined'
+      ];
+      let requiredKeys = [
+        'id', 'dateFound', 'source', 'portalId', 'company', 'companyVerification',
+        'title', 'sector', 'location', 'benefits', 'outsideCountryEligible',
+        'scamRisk', 'scamScore', 'scamReasons', 'matchScore', 'matchReasons',
+        'status', 'reasonOrNextStep', 'applyUrl', 'description', 'postedAgo', 'dedupKey'
+      ];
+      let validStatuses = [
+        'New', 'Queued', 'Applied', 'Talent Pool', 'Assessment',
+        'Interview', 'Offer', 'Skipped', 'Rejected', 'Not Eligible', 'Scam Quarantined'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, requiredKeys)
+        && isValidDocId(jobId)
+        && data.id is string && data.id == jobId
+        && isValidYyyyMmDd(data.dateFound)
+        && isValidString(data.source, 1, 120)
+        && isValidString(data.portalId, 1, 80)
+        && isValidString(data.company, 1, 200)
+        && data.companyVerification in ['Verified Official', 'Verified Consultancy', 'Unverified', 'Suspicious']
+        && isValidOptionalBool(data, 'emigrateRegistered')
+        && isValidOptionalBool(data, 'mohreRegistered')
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.sector, 1, 100)
+        && isValidString(data.location, 1, 200)
+        && isValidOptionalNumberRange(data, 'salaryAedMin', 0, 1000000)
+        && isValidOptionalNumberRange(data, 'salaryAedMax', 0, 1000000)
+        && (!('salaryAedMin' in data && 'salaryAedMax' in data) || data.salaryAedMax >= data.salaryAedMin)
+        && isValidOptionalString(data, 'salaryNote', 0, 300)
+        && isValidBenefits(data.benefits)
+        && isBoolOrUnknown(data.outsideCountryEligible)
+        && data.scamRisk in ['Low', 'Medium', 'High']
+        && isValidNumberRange(data.scamScore, 0, 100)
+        && isValidListSize(data.scamReasons, 30)
+        && isValidNumberRange(data.matchScore, 0, 100)
+        && isValidListSize(data.matchReasons, 30)
+        && data.status in validStatuses
+        && isValidString(data.reasonOrNextStep, 0, 1000)
+        && isValidOptionalString(data, 'skipOrRejectReason', 0, 500)
+        && isValidSafeApplyUrl(data.applyUrl, 2048)
+        && isValidOptionalString(data, 'recruiterEmail', 0, 254)
+        && isValidOptionalString(data, 'recruiterWhatsapp', 0, 40)
+        && isValidOptionalString(data, 'contactDomain', 0, 253)
+        && isValidString(data.description, 0, 15000)
+        && isValidString(data.postedAgo, 0, 60)
+        && isValidOptionalDateOrTimestamp(data, 'appliedDate')
+        && isValidOptionalDateOrTimestamp(data, 'followUpDueDate')
+        && isValidString(data.dedupKey, 1, 300)
+        && isValidOptionalListSize(data, 'screeningHints', 30)
+        && isValidOptionalNumberRange(data, 'requiredExperienceYears', 0, 60)
+        && isValidOptionalBool(data, 'requiresDegree')
+        && isValidOptionalBool(data, 'easyApply')
+        && isValidOptionalBool(data, 'isQuarantined');
+    }
+
+    function isValidVaultDoc(data, userId, docId) {
+      let allowedKeys = [
+        'id', 'name', 'type', 'sizeBytes', 'mimeType',
+        'uploadedAt', 'storagePath', 'localPreviewUrl', 'notes', 'explicitApprovals'
+      ];
+      let requiredKeys = [
+        'id', 'name', 'type', 'sizeBytes', 'mimeType', 'uploadedAt', 'explicitApprovals'
+      ];
+      let allowedMimes = [
+        'application/pdf',
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/msword'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, requiredKeys)
+        && isValidDocId(docId)
+        && data.id is string && data.id == docId
+        && isValidString(data.name, 1, 255)
+        && data.type in ['CV', 'Passport', 'Driving Licence', 'Certificate', 'Other']
+        && data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes <= 10 * 1024 * 1024
+        && data.mimeType in allowedMimes
+        && isValidDateOrTimestamp(data.uploadedAt)
+        && (!('storagePath' in data) || isValidVaultStoragePath(data.storagePath, userId))
+        && isValidOptionalHttpUrlOrEmpty(data, 'localPreviewUrl', 2048)
+        && isValidOptionalString(data, 'notes', 0, 2000)
+        && isValidListSize(data.explicitApprovals, 200);
+    }
+
+    function isValidEmailMessage(data, emailId) {
+      let allowedKeys = [
+        'id', 'from', 'fromEmail', 'subject', 'snippet', 'body', 'receivedAt',
+        'category', 'scamRisk', 'scamReasons', 'company', 'relatedJobId',
+        'interviewDateIso', 'meetingLink', 'deadlineIso', 'actionSummary', 'isRead'
+      ];
+      let requiredKeys = [
+        'id', 'from', 'fromEmail', 'subject', 'snippet', 'body', 'receivedAt',
+        'category', 'scamRisk', 'scamReasons', 'actionSummary', 'isRead'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, requiredKeys)
+        && isValidDocId(emailId)
+        && data.id is string && data.id == emailId
+        && isValidString(data.from, 0, 255)
+        && isValidString(data.fromEmail, 0, 254)
+        && isValidString(data.subject, 0, 500)
+        && isValidString(data.snippet, 0, 1000)
+        && isValidString(data.body, 0, 25000)
+        && isValidDateOrTimestamp(data.receivedAt)
+        && data.category in ['INTERVIEW', 'ASSESSMENT', 'TALENT POOL', 'REJECTED', 'SCAM ALERT', 'JOB DIGEST']
+        && data.scamRisk in ['Low', 'Medium', 'High']
+        && isValidListSize(data.scamReasons, 30)
+        && isValidOptionalString(data, 'company', 0, 200)
+        && isValidOptionalString(data, 'relatedJobId', 0, 128)
+        && isValidOptionalDateOrTimestamp(data, 'interviewDateIso')
+        && isValidOptionalHttpUrlOrEmpty(data, 'meetingLink', 2048)
+        && isValidOptionalDateOrTimestamp(data, 'deadlineIso')
+        && isValidString(data.actionSummary, 0, 1000)
+        && data.isRead is bool;
+    }
+
+    function isValidActivityEvent(data, eventId) {
+      let allowedKeys = ['id', 'timestamp', 'type', 'title', 'detail', 'source', 'read'];
+      let validTypes = [
+        'job_new', 'job_queued', 'job_applied', 'assessment', 'interview',
+        'rejected', 'scam_blocked', 'vault_approved', 'billing', 'system'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, allowedKeys)
+        && isValidDocId(eventId)
+        && data.id is string && data.id == eventId
+        && isValidDateOrTimestamp(data.timestamp)
+        && data.type in validTypes
+        && isValidString(data.title, 1, 250)
+        && isValidString(data.detail, 0, 2000)
+        && isValidString(data.source, 1, 120)
+        && data.read is bool;
+    }
+
+    function isValidPlanPricing(planId, amountInr, amountUsd) {
+      return (planId == 'basic' && amountInr == 149 && amountUsd == 2.99)
+        || (planId == 'pro' && amountInr == 299 && amountUsd == 5.25)
+        || (planId == 'saver_3m' && amountInr == 749 && amountUsd == 11.99);
+    }
+
+    function isValidPaymentSubmission(data, submissionId) {
+      let allowedKeys = [
+        'id', 'userId', 'userEmail', 'userName', 'planId', 'planName',
+        'amountInr', 'amountUsd', 'currency', 'method', 'utr',
+        'status', 'submittedAt', 'reviewedAt', 'reviewerEmail', 'note'
+      ];
+      let requiredKeys = [
+        'id', 'userId', 'userEmail', 'planId', 'method', 'utr',
+        'amountInr', 'amountUsd', 'currency', 'status', 'submittedAt'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, requiredKeys)
+        && isValidDocId(submissionId)
+        && data.id is string && data.id == submissionId
+        && isValidDocId(data.userId)
+        && isValidEmail(data.userEmail)
+        && isValidOptionalString(data, 'userName', 1, 120)
+        && data.planId in ['basic', 'pro', 'saver_3m']
+        && isValidOptionalString(data, 'planName', 1, 80)
+        && data.amountInr is number
+        && data.amountUsd is number
+        && isValidPlanPricing(data.planId, data.amountInr, data.amountUsd)
+        && data.currency in ['INR', 'USD']
+        && data.method in ['Paytm UPI', 'Razorpay', 'Gumroad/LemonSqueezy', 'License Key']
+        && isValidString(data.utr, 4, 100)
+        && (data.method != 'Paytm UPI' || data.utr.matches('^[0-9]{12}$'))
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidDateOrTimestamp(data.submittedAt)
+        && isValidOptionalDateOrTimestamp(data, 'reviewedAt')
+        && (!('reviewerEmail' in data) || isValidEmail(data.reviewerEmail))
+        && isValidOptionalString(data, 'note', 0, 500);
+    }
+
+    // ---------------------------------------------------------------
+    // /users/{userId} — Strictly Isolated User Profiles
+    // ---------------------------------------------------------------
+
+    match /users/{userId} {
+      // Zero cross-user reads or lists; only verified admin may list for Approvals dashboard.
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      // Create: strictly owner-scoped, identity-bound to Auth token, no self-escalation.
+      allow create: if isOwner(userId)
+        && hasTokenEmail()
+        && isValidUser(request.resource.data, userId)
+        && request.resource.data.email == request.auth.token.email
+        && (
+          (isAdmin()
+            && request.resource.data.role == 'admin'
+            && request.resource.data.plan == 'lifetime_pro')
+          ||
+          (!isAdmin()
+            && request.resource.data.role == 'user'
+            && request.resource.data.plan == 'trial'
+            && !('planExpiresAt' in request.resource.data)
+            && isValidInitialTrialEnd(request.resource.data.trialEndsAt))
+        );
+
+      // Update:
+      // - Owner may update profile/preferences, never identity/role/billing fields.
+      // - Verified admin may update plan, planExpiresAt, updatedAt only (never uid/email/createdAt/role).
+      allow update: if isValidUser(request.resource.data, userId)
+        && (
+          (isOwner(userId)
+            && areImmutableFieldsUnchanged([
+              'uid', 'email', 'createdAt', 'role', 'plan', 'trialEndsAt', 'planExpiresAt'
+            ]))
+          ||
+          (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'plan', 'planExpiresAt', 'updatedAt'
+            ])
+            && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt', 'role']))
+        );
+
+      // Account deletion must go through server / Admin SDK.
+      allow delete: if false;
+
+      // -------------------------------------------------------------
+      // /users/{userId}/jobs/{jobId} — Strict Owner-Only Job Pipeline
+      // -------------------------------------------------------------
+      match /jobs/{jobId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidJob(request.resource.data, jobId);
+        allow update: if isOwner(userId)
+          && isValidJob(request.resource.data, jobId)
+          && areImmutableFieldsUnchanged(['id', 'dedupKey']);
+      }
+
+      // -------------------------------------------------------------
+      // /users/{userId}/vault/{docId} — Zero Auto-Leak Vault Metadata
+      // -------------------------------------------------------------
+      match /vault/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidVaultDoc(request.resource.data, userId, docId);
+        allow update: if isOwner(userId)
+          && isValidVaultDoc(request.resource.data, userId, docId)
+          && areImmutableFieldsUnchanged(['id', 'uploadedAt'])
+          && (!('storagePath' in resource.data)
+              || ('storagePath' in request.resource.data
+                  && request.resource.data.storagePath == resource.data.storagePath));
+      }
+
+      // -------------------------------------------------------------
+      // /users/{userId}/emails/{emailId} — Strict Owner-Only Gmail Triage
+      // -------------------------------------------------------------
+      match /emails/{emailId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidEmailMessage(request.resource.data, emailId);
+        allow update: if isOwner(userId)
+          && isValidEmailMessage(request.resource.data, emailId)
+          && areImmutableFieldsUnchanged(['id', 'receivedAt']);
+      }
+
+      // -------------------------------------------------------------
+      // /users/{userId}/events/{eventId} — Strict Owner-Only Activity Timeline
+      // -------------------------------------------------------------
+      match /events/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidActivityEvent(request.resource.data, eventId);
+        allow update: if isOwner(userId)
+          && isValidActivityEvent(request.resource.data, eventId)
+          && areImmutableFieldsUnchanged(['id', 'timestamp', 'type']);
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // /paymentSubmissions/{submissionId} — Billing Audit Collection
+    // ---------------------------------------------------------------
+
+    match /paymentSubmissions/{submissionId} {
+      // Read/list: owner sees only their own submissions; verified admin sees all.
+      allow read: if isAuthenticated()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+
+      // Create: verified-email user may only submit a pending payment for themselves.
+      allow create: if isAuthenticated()
+        && hasTokenEmail()
+        && isValidPaymentSubmission(request.resource.data, submissionId)
+        && submissionId == request.resource.data.id
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userEmail == request.auth.token.email
+        && request.resource.data.status == 'pending'
+        && !('reviewedAt' in request.resource.data)
+        && !('reviewerEmail' in request.resource.data)
+        && !('note' in request.resource.data);
+
+      // Update: verified admin ONLY, strictly transitioning pending -> approved|rejected.
+      allow update: if isAdmin()
+        && isValidPaymentSubmission(request.resource.data, submissionId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewerEmail', 'note'
+        ])
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && 'reviewedAt' in request.resource.data
+        && 'reviewerEmail' in request.resource.data
+        && request.resource.data.reviewerEmail == request.auth.token.email;
+
+      // Immutable audit trail: no client deletes allowed.
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Default Deny Everything Else
+    // ---------------------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
