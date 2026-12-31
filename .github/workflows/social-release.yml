@@ -1,0 +1,182 @@
+name: Social Release & SEO Checks
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version label (e.g. v2.0.0)'
+        required: false
+        default: 'v2.0.0'
+      highlights:
+        description: 'Optional short highlight note'
+        required: false
+        default: '38+ verified global portals, Anti-Scam Shield, 13-currency converter, 11-column tracker & installable PWA.'
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'public/social-preview.png'
+      - '.github/workflows/social-release.yml'
+
+jobs:
+  verify-seo-assets:
+    name: Verify Social Preview & OG Meta Tags
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check social-preview.png exists
+        run: |
+          if [ ! -f public/social-preview.png ]; then
+            echo "::error::Missing public/social-preview.png (expected 1280x640px OG banner)"
+            exit 1
+          fi
+          ls -lh public/social-preview.png
+
+      - name: Check Open Graph & Twitter tags in index.html
+        run: |
+          for tag in \
+            'og:type' \
+            'og:url' \
+            'og:title' \
+            'og:description' \
+            'og:image' \
+            'og:image:width' \
+            'og:image:height' \
+            'twitter:card' \
+            'twitter:title' \
+            'twitter:description' \
+            'twitter:image'
+          do
+            if ! grep -q "$tag" index.html; then
+              echo "::error::Missing meta tag '$tag' in index.html"
+              exit 1
+            fi
+          done
+          echo "All Open Graph and Twitter Card meta tags verified."
+
+  publish-social-announcement:
+    name: Format Release Notes & Optional Auto-Post
+    needs: verify-seo-assets
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build formatted release announcement
+        id: notes
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VER: ${{ github.event.inputs.version }}
+          INPUT_HIGHLIGHTS: ${{ github.event.inputs.highlights }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: |
+          VERSION="${EVENT_TAG:-${INPUT_VER:-v2.0.0}}"
+          LIVE_URL="https://lateshko143.github.io/globaljob-pilot/"
+          IMAGE_URL="https://lateshko143.github.io/globaljob-pilot/social-preview.png"
+          HIGHLIGHTS="${INPUT_HIGHLIGHTS:-38+ verified global portals, Anti-Scam Shield, 13-currency converter, 11-column tracker & installable PWA.}"
+
+          {
+            echo "version=$VERSION"
+            echo "live_url=$LIVE_URL"
+            echo "image_url=$IMAGE_URL"
+            echo "summary<<EOF"
+            echo "🚀 GlobalJob Pilot $VERSION is LIVE!"
+            echo ""
+            echo "Find Verified Global & GCC Jobs — Safely."
+            echo ""
+            echo "Highlights:"
+            echo "• $HIGHLIGHTS"
+            echo "• No AI subscription or API key required — built-in smart rules"
+            echo "• EN / हिंदी / ગુજરાતી labels + Dark/Light installable PWA"
+            echo "• 14-day free trial (25% OFF launch offer)"
+            if [ -n "$RELEASE_BODY" ]; then
+              echo ""
+              echo "Release Notes:"
+              echo "$RELEASE_BODY"
+            fi
+            echo ""
+            echo "👉 Try / Install Now: $LIVE_URL"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+          ### Release Announcement Generated ($VERSION)
+          - **Live URL:** $LIVE_URL
+          - **Social Image:** $IMAGE_URL
+          - **Highlights:** $HIGHLIGHTS
+          EOF
+
+      - name: Auto-post to Telegram (optional secret)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MESSAGE: ${{ steps.notes.outputs.summary }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Skipping Telegram auto-post (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets to enable)."
+            exit 0
+          fi
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MESSAGE}" \
+            -d "disable_web_page_preview=false"
+          echo "Telegram announcement sent!"
+
+      - name: Auto-post to Discord Webhook (optional secret)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          LIVE_URL: ${{ steps.notes.outputs.live_url }}
+          IMAGE_URL: ${{ steps.notes.outputs.image_url }}
+          MESSAGE: ${{ steps.notes.outputs.summary }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "Skipping Discord auto-post (set DISCORD_WEBHOOK_URL secret to enable)."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n \
+            --arg title "🚀 GlobalJob Pilot ${VERSION} Released!" \
+            --arg desc "$MESSAGE" \
+            --arg url "$LIVE_URL" \
+            --arg img "$IMAGE_URL" \
+            '{
+              embeds: [{
+                title: $title,
+                description: $desc,
+                url: $url,
+                color: 1096065,
+                image: { url: $img },
+                footer: { text: "GlobalJob Pilot • Verified Global & GCC Job Search PWA" }
+              }]
+            }')
+          curl -fsS -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL"
+          echo "Discord announcement sent!"
+
+      - name: Auto-post to X / LinkedIn / Custom Webhook (optional secret)
+        env:
+          SOCIAL_WEBHOOK_URL: ${{ secrets.SOCIAL_WEBHOOK_URL }}
+          VERSION: ${{ steps.notes.outputs.version }}
+          LIVE_URL: ${{ steps.notes.outputs.live_url }}
+          IMAGE_URL: ${{ steps.notes.outputs.image_url }}
+          MESSAGE: ${{ steps.notes.outputs.summary }}
+        run: |
+          if [ -z "$SOCIAL_WEBHOOK_URL" ]; then
+            echo "Skipping custom social webhook (set SOCIAL_WEBHOOK_URL secret for Zapier / Make.com / n8n)."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n \
+            --arg app "GlobalJob Pilot" \
+            --arg version "$VERSION" \
+            --arg url "$LIVE_URL" \
+            --arg image "$IMAGE_URL" \
+            --arg text "$MESSAGE" \
+            '{ app: $app, version: $version, url: $url, image_url: $image, message: $text, hashtags: ["PWA", "JobSearch", "BuildInPublic", "React"] }')
+          curl -fsS -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$SOCIAL_WEBHOOK_URL"
+          echo "Custom social webhook notified!"

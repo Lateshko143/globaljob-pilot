@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" fill="none">
+  <defs>
+    <linearGradient id="canvasBg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#050b18" />
+      <stop offset="52%" stop-color="#091529" />
+      <stop offset="100%" stop-color="#06212c" />
+    </linearGradient>
+    <radialGradient id="glowEmerald" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(220 120) rotate(32) scale(520 340)">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowBlue" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1080 510) rotate(-25) scale(560 360)">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="55%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="brandBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f766e" />
+      <stop offset="100%" stop-color="#0c4a6e" />
+    </linearGradient>
+    <linearGradient id="gold" x1="120" y1="120" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="rgba(148,163,184,0.06)" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="640" fill="url(#canvasBg)" />
+  <rect width="1280" height="640" fill="url(#grid)" />
+  <rect width="1280" height="640" fill="url(#glowEmerald)" />
+  <rect width="1280" height="640" fill="url(#glowBlue)" />
+
+  <!-- Subtle outer frame accent -->
+  <rect x="28" y="28" width="1224" height="584" rx="28" stroke="rgba(52,211,153,0.22)" stroke-width="1.5" />
+  <rect x="28" y="28" width="1224" height="6" rx="3" fill="url(#accentGrad)" />
+
+  <!-- Brand Icon + Header Row -->
+  <g transform="translate(88 94)">
+    <rect width="92" height="92" rx="22" fill="url(#brandBg)" stroke="rgba(52,211,153,0.45)" stroke-width="2" />
+    <g transform="translate(4 4) scale(0.164)">
+      <circle cx="256" cy="256" r="168" stroke="rgba(255,255,255,0.22)" stroke-width="12" />
+      <path d="M256 96L302 214L416 218L326 294L356 408L256 342L156 408L186 294L96 218L210 214L256 96Z"
+            fill="none" stroke="url(#gold)" stroke-width="24" stroke-linejoin="round" />
+      <path d="M196 266L242 310L322 216"
+            stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    <!-- Live PWA Status Pill -->
+    <g transform="translate(116 14)">
+      <rect width="316" height="36" rx="18" fill="rgba(16,185,129,0.14)" stroke="rgba(52,211,153,0.42)" stroke-width="1.2" />
+      <circle cx="20" cy="18" r="5" fill="#34d399" />
+      <text x="34" y="23" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+            font-size="14" font-weight="700" letter-spacing="0.8" fill="#6ee7b7">LIVE SAAS PWA  •  ZERO API KEY</text>
+    </g>
+    <text x="116" y="78" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+          font-size="17" font-weight="500" fill="#94a3b8">India  •  GCC / Dubai  •  UK / Europe  •  USA / Canada  •  APAC</text>
+  </g>
+
+  <!-- Main Title & Tagline -->
+  <text x="88" y="286" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+        font-size="76" font-weight="800" letter-spacing="-1.5" fill="#f8fafc">
+    GlobalJob Pilot <tspan fill="url(#accentGrad)" font-size="48" font-weight="700">v2.0.0</tspan>
+  </text>
+
+  <text x="88" y="346" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+        font-size="34" font-weight="600" fill="#cbd5e1">
+    Find Verified Global &amp; GCC Jobs — <tspan fill="#fbbf24" font-weight="700">Safely.</tspan>
+  </text>
+
+  <!-- Feature Badges Row -->
+  <g transform="translate(88 398)">
+    <rect width="748" height="58" rx="29" fill="rgba(15,23,42,0.82)" stroke="rgba(56,189,248,0.38)" stroke-width="1.5" />
+    <text x="374" y="37" text-anchor="middle"
+          font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+          font-size="22" font-weight="700" fill="#e2e8f0">
+      38+ Portals  <tspan fill="#34d399">•</tspan>  Anti-Scam Shield  <tspan fill="#34d399">•</tspan>  13 Currencies  <tspan fill="#34d399">•</tspan>  PWA
+    </text>
+  </g>
+
+  <!-- Live URL Pill -->
+  <g transform="translate(88 504)">
+    <rect width="468" height="56" rx="14" fill="url(#accentGrad)" />
+    <text x="234" y="36" text-anchor="middle"
+          font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+          font-size="20" font-weight="800" fill="#050b18">lateshko143.github.io/globaljob-pilot</text>
+  </g>
+
+  <!-- Decorative Right-Side UI Preview Card Stack -->
+  <g transform="translate(880 120)">
+    <rect x="24" y="18" width="290" height="398" rx="30" fill="#0b1526" stroke="rgba(56,189,248,0.22)" stroke-width="1.5" />
+    <rect width="290" height="398" rx="30" fill="#0f1b2f" stroke="rgba(52,211,153,0.42)" stroke-width="1.8" />
+
+    <!-- Phone Notch -->
+    <rect x="108" y="16" width="74" height="8" rx="4" fill="#1e293b" />
+
+    <!-- Verified Job Card -->
+    <rect x="22" y="48" width="246" height="96" rx="16" fill="#0b2429" stroke="rgba(16,185,129,0.48)" stroke-width="1.2" />
+    <rect x="36" y="62" width="84" height="22" rx="11" fill="#059669" />
+    <text x="78" y="77" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="800" fill="#ffffff">93% MATCH</text>
+    <text x="132" y="77" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#6ee7b7">LOW SCAM RISK</text>
+    <text x="36" y="106" font-family="Inter, sans-serif" font-size="14" font-weight="800" fill="#f8fafc">Sheraton Grand Dubai</text>
+    <text x="36" y="128" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#94a3b8">AED 1,500–1,900  •  Visa + Housing</text>
+
+    <!-- Scam Blocked Card -->
+    <rect x="22" y="160" width="246" height="88" rx="16" fill="#2a1118" stroke="rgba(244,63,94,0.48)" stroke-width="1.2" />
+    <rect x="36" y="174" width="110" height="22" rx="11" fill="#dc2626" />
+    <text x="91" y="189" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="800" fill="#ffffff">SCAM BLOCKED</text>
+    <text x="36" y="216" font-family="Inter, sans-serif" font-size="14" font-weight="800" fill="#fecdd3">Al Enjaz (.co Fake)</text>
+    <text x="36" y="236" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#fda4af">Advance fee &amp; passport trap</text>
+
+    <!-- Currency Converter Mini Card -->
+    <rect x="22" y="264" width="246" height="62" rx="14" fill="#132238" stroke="rgba(56,189,248,0.32)" stroke-width="1.2" />
+    <text x="36" y="288" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#7dd3fc">13-CURRENCY CONVERTER</text>
+    <text x="36" y="311" font-family="Inter, sans-serif" font-size="15" font-weight="800" fill="#fbbf24">AED 1,800  ≈  ₹41,000+</text>
+
+    <!-- Language & Free Trial Strip -->
+    <rect x="22" y="340" width="246" height="36" rx="12" fill="rgba(16,185,129,0.12)" stroke="rgba(52,211,153,0.28)" stroke-width="1" />
+    <text x="145" y="363" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#a7f3d0">EN / हिंदी / ગુજરાતી  •  14-Day Free Trial</text>
+  </g>
+</svg>
